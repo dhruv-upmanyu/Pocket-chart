@@ -9,6 +9,15 @@ import { loadSamples } from '../seed/index.ts';
 
 const MINUTE = 60_000;
 
+function setupConfigured({ config }: Ctx) {
+  return !config.setupNeedsCode || !!config.setupCodeHash || config.setupCode.length >= 16;
+}
+
+function setupCodeMatches({ config }: Ctx, given: string) {
+  if (config.setupCodeHash && safeEqual(sha256(given), config.setupCodeHash)) return true;
+  return config.setupCode.length >= 16 && safeEqual(given, config.setupCode);
+}
+
 export function authRoutes(): Route[] {
   // Per IP and account, per IP, and per account from anywhere
   const loginPair = new RateLimit(8, 15 * MINUTE);
@@ -34,7 +43,7 @@ export function authRoutes(): Route[] {
     return {
       needsSetup: !any,
       setupNeedsCode: c.config.setupNeedsCode,
-      setupConfigured: !c.config.setupNeedsCode || c.config.setupCode.length >= 16,
+      setupConfigured: setupConfigured(c),
       user: session?.user ?? null
     };
   }
@@ -42,9 +51,9 @@ export function authRoutes(): Route[] {
   async function setup(c: Ctx) {
     setupIp.take(c.ip);
     if (c.config.setupNeedsCode) {
-      if (c.config.setupCode.length < 16)
+      if (!setupConfigured(c))
         throw new HttpError(503, 'SETUP_CODE is not configured on the server (16 characters or more).');
-      if (!safeEqual(v.text(c.body.code, 'Setup code', { max: 200 }), c.config.setupCode))
+      if (!setupCodeMatches(c, v.text(c.body.code, 'Setup code', { max: 200 })))
         throw forbidden('That setup code is not correct');
     }
     const email = v.email(c.body.email);

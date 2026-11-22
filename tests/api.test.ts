@@ -3,9 +3,15 @@
  * Tests share one database and run in order.
  */
 import assert from 'node:assert/strict';
+import { Readable } from 'node:stream';
+import { request } from 'node:http';
 import { after, before, describe, test } from 'node:test';
+import { gunzipSync, gzipSync } from 'node:zlib';
 import { emptyChartForm } from '../src/lib/chartForm.ts';
 import { roomOf } from '../server/consultation.ts';
+import { openDatabase } from '../server/db/index.ts';
+import { restoreBackup } from '../server/lib/backup.ts';
+import { sha256 } from '../server/lib/security.ts';
 import { chartId, hex32, PASSWORD, SETUP_CODE, sleep, startServer, type Client } from './helpers.ts';
 
 let srv: Awaited<ReturnType<typeof startServer>>;
@@ -69,6 +75,21 @@ describe('first-run setup', () => {
     assert.equal(r.status, 403);
   });
 
+  test('a hashed setup code works without the plain one', async () => {
+    const { setupCode } = srv.config;
+    Object.assign(srv.config, { setupCode: '', setupCodeHash: sha256(SETUP_CODE) });
+    try {
+      assert.equal((await srv.client().get('/api/auth/status')).body.setupConfigured, true);
+      const attempt = (code: string) =>
+        srv.client().post('/api/auth/setup', { code, email: 'h@example.com', name: 'H', password: 'short' });
+      assert.equal((await attempt('wrong code')).status, 403);
+      assert.equal((await attempt(sha256(SETUP_CODE))).status, 403); // knowing the hash is not enough
+      assert.equal((await attempt(SETUP_CODE)).status, 400); // code accepted, then the password refused
+    } finally {
+      Object.assign(srv.config, { setupCode, setupCodeHash: '' });
+    }
+  });
+
   test('weak passwords are refused', async () => {
     for (const password of ['short', 'password123', 'aaaaaaaaaaaa', '1234567890']) {
       const r = await srv.client().post('/api/auth/setup', { code: SETUP_CODE, email: 'a@example.com', name: 'A', password });
@@ -123,7 +144,7 @@ describe('accounts and sign-in', () => {
       ['PATCH', '/api/charts/c'], ['PATCH', '/api/documents/d'], ['DELETE', '/api/documents/d'],
       ['POST', '/api/appointments'], ['PATCH', '/api/appointments/a'], ['POST', '/api/rooms'], ['DELETE', '/api/rooms/r'],
       ['POST', '/api/users'], ['PATCH', '/api/users/u'], ['POST', '/api/users/u/password-link'], ['DELETE', '/api/users/u'],
-      ['POST', '/api/samples'], ['DELETE', '/api/samples'], ['POST', '/api/notifications/read'],
+      ['POST', '/api/samples'], ['DELETE', '/api/samples'], ['POST', '/api/notifications/read'], ['POST', '/api/backup'],
       ['POST', '/api/auth/password'], ['PATCH', '/api/auth/profile'], ['DELETE', '/api/auth/sessions/s']
     ];
     for (const [method, path] of calls) assert.equal((await anon.send(method, path)).status, 401, `${method} ${path}`);
@@ -271,6 +292,7 @@ describe('who can see what', () => {
     const calls: [string, string, object?][] = [
       ['GET', '/api/export'],
       ['GET', '/api/system'],
+      ['POST', '/api/backup', { password: PASSWORD }],
       ['POST', '/api/users', { email: 'z@example.com', name: 'Z', role: 'Administrator' }],
       ['PATCH', `/api/users/${aliceId}`, { role: 'Administrator' }],
       ['POST', `/api/users/${bobId}/password-link`],
@@ -651,5 +673,92 @@ describe('ending access', () => {
     assert.equal((await admin.post('/api/samples')).status, 200);
     d = await data(admin);
     assert.equal(d.patients.filter((p: { isDemo: boolean }) => p.isDemo).length, 5);
+  });
+});
+
+describe('backup and restore', () => {
+  let file: Buffer;
+
+  test('needs the administrator password', async () => {
+    assert.equal((await admin.post('/api/backup', { password: 'not the password' })).status, 400);
+  });
+
+  test('downloads without sessions or one-time links', async () => {
+    const r = await admin.post('/api/backup', { password: PASSWORD });
+    assert.equal(r.status, 200);
+    assert.equal(r.headers['content-type'], 'application/gzip');
+    file = r.raw;
+    assert.doesNotMatch(gunzipSync(file).toString(), /"table":"(?:sessions|password_tokens|consult_rooms)"/);
+  });
+
+  test('a cancelled download releases the database', async () => {
+    await new Promise<void>((resolve, reject) => {
+      const body = JSON.stringify({ password: PASSWORD });
+      const req = request(
+        {
+          host: '127.0.0.1', port: srv.port, method: 'POST', path: '/api/backup',
+          headers: { cookie: admin.cookie, 'x-client': 'test', 'x-test-ip': admin.ip, 'content-type': 'application/json', 'content-length': Buffer.byteLength(body) }
+        },
+        (res) => {
+          assert.equal(res.statusCode, 200);
+          res.on('error', () => undefined);
+          req.destroy();
+          resolve();
+        }
+      );
+      req.on('error', reject);
+      req.end(body);
+    });
+    await sleep(1500);
+    assert.equal((await admin.get('/api/data')).status, 200);
+    assert.equal((await admin.post('/api/backup', { password: PASSWORD })).status, 200);
+  });
+
+  test('restores identically into an empty database', async () => {
+    const copy = await openDatabase({});
+    try {
+      await restoreBackup(copy, Readable.from([file]));
+      for (const table of ['users', 'patients', 'files', 'documents', 'charts', 'chart_revisions', 'appointments', 'drafts']) {
+        const sql = `SELECT count(*)::int AS n, COALESCE(md5(string_agg(md5(r), '' ORDER BY md5(r))), '') AS hash
+          FROM (SELECT to_jsonb(t)::text AS r FROM ${table} t) x`;
+        const [original] = await srv.app.db.query(sql);
+        const [restored] = await copy.query(sql);
+        assert.equal(restored.n, original.n, table);
+        // Text forms of timestamps can differ between engines, so bytes are compared below
+        if (srv.app.db.kind === 'local') assert.equal(restored.hash, original.hash, table);
+      }
+      const bytes = `SELECT id, md5(bytes) AS md5 FROM files ORDER BY id`;
+      assert.deepEqual(await copy.query(bytes), await srv.app.db.query(bytes));
+      const people = `SELECT id, email, role, status, password_hash FROM users ORDER BY id`;
+      assert.deepEqual(await copy.query(people), await srv.app.db.query(people));
+      const charts = `SELECT id, version, data, ai_confidence, cleared, transcript FROM charts ORDER BY id`;
+      assert.deepEqual(await copy.query(charts), await srv.app.db.query(charts));
+      const next = `SELECT last_value::text AS v FROM patient_number`;
+      assert.deepEqual(await copy.query(next), await srv.app.db.query(next));
+      await assert.rejects(restoreBackup(copy, Readable.from([file])), /not empty/);
+      await assert.rejects(copy.query('DELETE FROM activities'), /append-only/);
+    } finally {
+      await copy.close();
+    }
+  });
+
+  test('a damaged file restores nothing', async () => {
+    const lines = gunzipSync(file).toString().trimEnd().split('\n');
+    const hostile = [lines[0], JSON.stringify({ table: 'users; DROP TABLE users', row: {} }), lines[lines.length - 1]];
+    const bad = [
+      gzipSync(lines.slice(0, -1).join('\n')), // no trailer
+      gzipSync([...lines.slice(0, 3), lines[lines.length - 1]].join('\n')), // rows missing
+      file.subarray(0, Math.floor(file.length / 2)), // cut off
+      gzipSync(hostile.join('\n'))
+    ];
+    for (const [i, broken] of bad.entries()) {
+      const copy = await openDatabase({});
+      try {
+        await assert.rejects(restoreBackup(copy, Readable.from([broken])), `case ${i}`);
+        assert.equal((await copy.query('SELECT count(*)::int AS n FROM users'))[0].n, 0, `case ${i}`);
+      } finally {
+        await copy.close();
+      }
+    }
   });
 });

@@ -37,7 +37,9 @@ export interface App {
 }
 
 export async function createApp(config: Config = loadConfig()): Promise<App> {
-  const db = await openDatabase({ url: config.databaseUrl, dir: config.dataDir });
+  // Render allows 15 minutes for a first healthy response and keeps the old version serving meanwhile
+  const waitMs = config.production ? 10 * 60_000 : undefined;
+  const db = await openDatabase({ url: config.databaseUrl, dir: config.dataDir, waitMs });
   const live = new Live();
 
   const calls = createSignalling({
@@ -139,6 +141,7 @@ export async function createApp(config: Config = loadConfig()): Promise<App> {
       if (result !== undefined) sendJson(res, 200, result);
     } catch (e) {
       if (res.headersSent) {
+        console.error(`${req.method} ${routePath} stopped mid-response: ${(e as Error).message}`);
         res.destroy();
       } else if (e instanceof HttpError) {
         if (!req.complete) {

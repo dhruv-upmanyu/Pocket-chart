@@ -26,6 +26,7 @@ dist-ssr
 # Local database (patient data)
 .data
 
-# Never commit secrets
+# Never commit secrets (backups hold password hashes)
+*.backup.gz
 .env
 .env.*

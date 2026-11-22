@@ -3,7 +3,7 @@ import { Link, useSearchParams } from 'react-router-dom';
 import { CopyIcon, DatabaseIcon, DownloadIcon, KeyRoundIcon, UserCheckIcon, UserPlusIcon, UserXIcon } from 'lucide-react';
 import { toast } from 'sonner';
 import { useData } from '../lib/store';
-import { api, errorMessage } from '../lib/api';
+import { api, download, errorMessage } from '../lib/api';
 import { changeAccount, changePatient, createPasswordLink, inviteUser, rejectAccount, setSamples } from '../lib/actions';
 import { formatBytes, timeAgo } from '../lib/format';
 import { PatientFormModal } from '../components/PatientForm';
@@ -281,12 +281,55 @@ function Patients({ me }: { me: User }) {
 }
 
 interface SystemInfo {
+  expiresAt?: string;
   storage: 'postgres' | 'local';
   fileBytes: number;
   fileQuotaBytes: number;
   databaseBytes: number;
   samplesLoaded: boolean;
   turnConfigured: boolean;
+}
+
+function FullBackup() {
+  const [password, setPassword] = useState('');
+  const [busy, setBusy] = useState(false);
+  const run = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setBusy(true);
+    try {
+      await download('/api/backup', { password }, 'medscribe.backup.gz');
+      setPassword('');
+      toast.success('Backup downloaded. Keep the file private.');
+    } catch (err) {
+      toast.error(errorMessage(err));
+    }
+    setBusy(false);
+  };
+  return (
+    <form onSubmit={run}>
+      <h2 className="font-semibold text-slate-900">Full backup</h2>
+      <p className="mb-2 mt-1 text-sm text-slate-500">
+        Everything needed to rebuild the site on a new database: records, files and password hashes. Keep it private.
+      </p>
+      <div className="flex flex-wrap gap-2">
+        <input
+          required
+          type="password"
+          name="backup-password"
+          autoComplete="current-password"
+          aria-label="Your password"
+          placeholder="Your password"
+          value={password}
+          onChange={(e) => setPassword(e.target.value)}
+          className="input min-w-0 flex-1"
+        />
+        <button disabled={busy} className="btn btn-primary">
+          <DownloadIcon className="h-4 w-4" />
+          {busy ? 'Preparing...' : 'Download backup'}
+        </button>
+      </div>
+    </form>
+  );
 }
 
 function System() {
@@ -311,6 +354,7 @@ function System() {
   const rows = [
     ['Database', info.storage === 'postgres' ? 'Postgres' : 'Local (this computer)'],
     ['Database size', formatBytes(info.databaseBytes)],
+    ...(info.expiresAt ? [['Free database stops around', new Date(info.expiresAt).toLocaleDateString()]] : []),
     ['Uploaded files', `${formatBytes(info.fileBytes)} of ${formatBytes(info.fileQuotaBytes)}`],
     ['Video relay (TURN)', info.turnConfigured ? 'Configured' : 'Not configured: calls may fail on strict mobile or office networks']
   ];
@@ -332,9 +376,10 @@ function System() {
         </dl>
       </section>
       <section className="card space-y-5 p-5">
+        <FullBackup />
         <div>
-          <h2 className="font-semibold text-slate-900">Backup</h2>
-          <p className="mb-2 mt-1 text-sm text-slate-500">All records as JSON, without uploaded files or passwords.</p>
+          <h2 className="font-semibold text-slate-900">Readable export</h2>
+          <p className="mb-2 mt-1 text-sm text-slate-500">All records as JSON, without uploaded files or passwords. Cannot be restored.</p>
           <a href="/api/export" download className="btn btn-secondary">
             <DownloadIcon className="h-4 w-4" />
             Export records

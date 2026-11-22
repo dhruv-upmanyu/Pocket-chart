@@ -24,6 +24,7 @@ Local data is an embedded Postgres in `.data/` (git-ignored). No database instal
 | `npm run serve` | Production server (needs `DATABASE_URL` when `NODE_ENV=production`) |
 | `npm run share` | HTTPS on your Wi-Fi, so a phone can join a call |
 | `npm run admin:reset -- email` | One-time password link when every admin is locked out |
+| `npm run backup:restore -- file` | Loads a full backup into a new, empty database |
 | `npm run secrets` | Creates a setup code in `hosting-secrets.local` (git-ignored) |
 | `npm run typecheck`, `npm run lint` | Static checks |
 
@@ -64,23 +65,31 @@ Sample doctors have no password. To sign in as one, an administrator clicks **Pa
 - The activity log is append-only in the database. Chart edits keep every previous version.
 - Patient data is not written to browser storage.
 
-## Deploy (Render + Neon)
+## Deploy (Render)
 
-Render's free Postgres expires after 30 days and its free disk is wiped on restart, so the database lives on Neon.
+[render.yaml](render.yaml) describes the web service and its Postgres database. With the Blueprint linked, a push to `main` deploys both. If a build or start fails, Render keeps the previous version serving.
 
-1. Create a project at https://neon.tech and copy the connection string.
-2. Run `npm run secrets` and open `hosting-secrets.local`.
-3. In Render, open the service → **Environment** and add `DATABASE_URL` and `SETUP_CODE`.
-   Render does not prompt for these on a service that already exists.
-4. Push to `main`. Tables are created on start.
-5. Open the site straight away and create the administrator with the setup code.
+For a new deployment of your own: run `npm run secrets`, put the SHA-256 of the code in `SETUP_CODE_SHA256`, push, then create the administrator at `/setup` with the code.
 
-Pushing to `main` deploys. If the database variable is missing the new version refuses to start and Render keeps the previous one.
+### The free database expires
+
+Render stops a free database 30 days after creation, deletes it 14 days later, and keeps no backups. Administrators see the date on the dashboard.
+
+Download **System Admin → System → Full backup** regularly, and always before that date. The file contains password hashes, so keep it private.
+
+### Move to another database
+
+1. Download a full backup.
+2. Create the new database (for example at https://neon.tech, which does not expire) and copy its direct connection string.
+3. In a terminal, set `DATABASE_URL` to that string and run `npm run backup:restore -- file.backup.gz`.
+4. In `render.yaml` remove the `databases` block, replace the `fromDatabase` lines under `DATABASE_URL` with `sync: false`, remove `DATABASE_LIFETIME_DAYS`, and push.
+5. In Render → Environment set `DATABASE_URL` to the new string and delete `DATABASE_LIFETIME_DAYS`.
 
 | Variable | Purpose |
 |---|---|
 | `DATABASE_URL` | Postgres connection string (required) |
-| `SETUP_CODE` | 16+ characters, for creating the first administrator (required) |
+| `SETUP_CODE` or `SETUP_CODE_SHA256` | The first-administrator code (16+ characters), or its hash |
+| `DATABASE_LIFETIME_DAYS` | Shows the expiry warning for a free database |
 | `CLIENT_IP_HEADER` | Header with the visitor IP, only behind a proxy that overwrites it |
 | `ICE_SERVERS` | JSON list of STUN/TURN servers |
 | `CLOUDFLARE_TURN_KEY_ID`, `CLOUDFLARE_TURN_API_TOKEN` | Optional relay for calls on strict networks |

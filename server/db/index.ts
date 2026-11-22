@@ -145,10 +145,13 @@ export interface DbOptions {
   url?: string;
   /** Folder for the local database. Omit for in-memory (tests). */
   dir?: string;
+  /** How long to keep trying to connect. A database created by the same deploy can take minutes to appear. */
+  waitMs?: number;
 }
 
-export async function openDatabase({ url, dir }: DbOptions): Promise<Db> {
+export async function openDatabase({ url, dir, waitMs = 15_000 }: DbOptions): Promise<Db> {
   const db = url ? await connectPostgres(url) : await connectLocal(dir);
+  const giveUpAt = Date.now() + waitMs;
   for (let attempt = 1; ; attempt++) {
     try {
       await migrate(db);
@@ -158,13 +161,14 @@ export async function openDatabase({ url, dir }: DbOptions): Promise<Db> {
       const message = (e as Error).message;
       // A sleeping database can need a few seconds. Anything else is a real error.
       const transient =
-        /^(?:ECONN|ETIMEDOUT|EAI_AGAIN|57P03|08)/.test(code) || /timeout|terminated unexpectedly/i.test(message);
-      if (!transient || attempt >= 5) {
+        /^(?:ECONN|ETIMEDOUT|ENOTFOUND|EAI_AGAIN|EHOSTUNREACH|ENETUNREACH|57P03|57P01|3D000|28P01|08)/.test(code) ||
+        /timeout|terminated unexpectedly/i.test(message);
+      if (!transient || Date.now() >= giveUpAt) {
         await db.close().catch(() => undefined);
         throw e;
       }
-      console.error(`database not ready (attempt ${attempt}): ${message}`);
-      await new Promise((resolve) => setTimeout(resolve, attempt * 1500));
+      console.error(`database not ready (attempt ${attempt}): ${code || message}`); // not the host name
+      await new Promise((resolve) => setTimeout(resolve, Math.min(10_000, attempt * 1500)));
     }
   }
 }

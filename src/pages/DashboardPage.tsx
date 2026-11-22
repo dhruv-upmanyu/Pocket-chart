@@ -18,6 +18,7 @@ import { useData } from '../lib/store';
 import { computeFlags } from '../lib/clinical';
 import { addDays, clockTime, dayKey, endsAt, timeAgo, upcomingVisits, whenLabel } from '../lib/format';
 import { Avatar, EmptyState, SeverityBadge } from '../components/ui';
+import { DatabaseNotice } from '../components/DatabaseNotice';
 
 // Checked for colour-blind separation on both the light and dark surface; always shown with the type's name
 const TYPE_DOT: Record<AppointmentType, string> = {
@@ -52,6 +53,7 @@ export function DashboardPage({ user }: { user: User }) {
 
   return (
     <div className="space-y-5">
+      {user.role === 'Administrator' && <DatabaseNotice />}
       <motion.section
         initial={{ opacity: 0, y: 12 }}
         animate={{ opacity: 1, y: 0 }}

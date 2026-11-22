@@ -1,7 +1,15 @@
-# Render Blueprint. One instance only: live updates and call rooms live in that process's memory.
+# Render Blueprint. A push to main applies this file: no dashboard steps are needed.
+# One instance only: live updates and call rooms live in that process's memory.
 #
-# Render ignores new "sync: false" values on a service that already exists, so add
-# DATABASE_URL and SETUP_CODE by hand in the service's Environment tab.
+# The free database stops 30 days after creation, is deleted 14 days later and has no backups.
+# Download backups from System Admin > System, and see "Move to another database" in README.md.
+databases:
+  - name: pocket-chart-db
+    plan: free # must be stated: Render's default plan is paid
+    region: oregon # same as the web service, so the private URL works
+    postgresMajorVersion: "17"
+    ipAllowList: [] # no connections from the internet
+
 services:
   - type: web
     name: pocket-chart-medscribe
@@ -19,12 +27,19 @@ services:
         value: 0.0.0.0
       - key: CLIENT_IP_HEADER
         value: cf-connecting-ip
-      # Postgres connection string, for example a free Neon database
       - key: DATABASE_URL
-        sync: false
-      # Needed once, to create the first administrator (npm run secrets makes one)
-      - key: SETUP_CODE
-        sync: false
+        fromDatabase:
+          name: pocket-chart-db
+          property: connectionString
+      - key: DATABASE_LIFETIME_DAYS
+        value: "30"
+      # Kept small so a full backup fits in the free instance's memory
+      - key: FILE_QUOTA_MB
+        value: "100"
+      # Only the hash of the first-administrator code. The code itself is not in the repository,
+      # and stops working once an administrator exists.
+      - key: SETUP_CODE_SHA256
+        value: 42ebd4fa38c17e316402091e0c320c4892276574af4bd37a0df01faf832f9e18
       # STUN sees IP addresses, never media. Add a TURN server for networks that block direct calls,
       # or set CLOUDFLARE_TURN_KEY_ID and CLOUDFLARE_TURN_API_TOKEN in the dashboard.
       - key: ICE_SERVERS

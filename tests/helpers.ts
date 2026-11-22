@@ -48,6 +48,7 @@ export async function startServer(overrides: Partial<Config> = {}) {
     databaseUrl,
     dataDir: undefined, // in memory
     setupCode: SETUP_CODE,
+    setupCodeHash: '',
     setupNeedsCode: true,
     ipHeader: 'x-test-ip',
     iceServers: [{ urls: 'stun:stun.example.com:3478' }],

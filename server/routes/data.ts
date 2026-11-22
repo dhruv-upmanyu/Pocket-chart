@@ -2,7 +2,9 @@
 import type { AppSnapshot } from '../../src/types';
 import type { Db } from '../db/index.ts';
 import { isAdmin, log, patientFor, type AuthedCtx, type Route } from '../lib/context.ts';
-import { RateLimit } from '../lib/http.ts';
+import { badRequest, HttpError, RateLimit } from '../lib/http.ts';
+import { createBackup } from '../lib/backup.ts';
+import { verifyPassword } from '../lib/security.ts';
 import {
   DOCUMENT_SELECT,
   toAccount,
@@ -71,6 +73,8 @@ async function snapshot(db: Db, user: User): Promise<AppSnapshot> {
 export function dataRoutes(): Route[] {
   const snapshotLimit = new RateLimit(90, 60_000);
   const exportLimit = new RateLimit(10, 10 * 60_000);
+  const backupLimit = new RateLimit(8, 15 * 60_000);
+  let backingUp = false;
 
   async function load(c: AuthedCtx) {
     snapshotLimit.take(c.user.id);
@@ -158,14 +162,47 @@ export function dataRoutes(): Route[] {
     return undefined;
   }
 
+  /** Holds every record and password hash, so it asks for the administrator's password again. */
+  async function backup(c: AuthedCtx) {
+    backupLimit.take(c.user.id);
+    const password = typeof c.body.password === 'string' ? c.body.password.slice(0, 128) : '';
+    const [me] = await c.db.query('SELECT password_hash FROM users WHERE id = $1', [c.user.id]);
+    if (!(await verifyPassword(password, me?.password_hash))) throw badRequest('That password is not correct');
+    if (backingUp) throw new HttpError(503, 'A backup is already running. Try again in a minute.');
+
+    backingUp = true;
+    try {
+      await log(c.db, c.user, 'security', 'Full backup downloaded');
+      c.res.writeHead(200, {
+        'Content-Type': 'application/gzip',
+        'Content-Disposition': `attachment; filename="medscribe-${new Date().toISOString().slice(0, 10)}.backup.gz"`,
+        'Cache-Control': 'no-store, no-transform'
+      });
+      c.res.flushHeaders();
+      // A stalled download must not hold the database snapshot open
+      c.res.setTimeout(120_000, () => c.res.destroy());
+      await createBackup(c.db, c.res);
+    } finally {
+      backingUp = false;
+    }
+    return undefined;
+  }
+
   async function system(c: AuthedCtx) {
     const [row] = await c.db.query(
       `SELECT (SELECT COALESCE(sum(size), 0)::int FROM files) AS file_bytes,
               pg_database_size(current_database())::float8 AS database_bytes,
               EXISTS (SELECT 1 FROM patients WHERE is_demo) OR EXISTS (SELECT 1 FROM users WHERE is_demo) AS samples`
     );
+    let expiresAt: string | undefined;
+    if (c.config.databaseLifetimeDays) {
+      // Tables are created minutes after the database. A day of margin covers the gap.
+      const [first] = await c.db.query('SELECT min(applied_at) AS at FROM schema_migrations');
+      expiresAt = new Date(new Date(first.at).getTime() + (c.config.databaseLifetimeDays - 1) * 86_400_000).toISOString();
+    }
     return {
       storage: c.db.kind,
+      expiresAt,
       fileBytes: row.file_bytes,
       fileQuotaBytes: c.config.fileQuotaBytes,
       databaseBytes: row.database_bytes,
@@ -199,6 +236,7 @@ export function dataRoutes(): Route[] {
     { method: 'GET', path: '/api/patients/:id/export', access: 'user', handle: exportPatient },
     { method: 'GET', path: '/api/export', access: 'admin', handle: exportAll },
     { method: 'GET', path: '/api/system', access: 'admin', handle: system },
+    { method: 'POST', path: '/api/backup', access: 'admin', handle: backup },
     { method: 'POST', path: '/api/samples', access: 'admin', handle: addSamples },
     { method: 'DELETE', path: '/api/samples', access: 'admin', handle: deleteSamples }
   ];

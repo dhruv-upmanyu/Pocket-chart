@@ -57,6 +57,28 @@ async function request<T>(method: string, path: string, body?: unknown, keepaliv
   throw new ApiError(res.status, data?.error ?? fallback, code, data?.details);
 }
 
+/** POSTs, then hands the reply to the browser as a file to save. */
+export async function download(path: string, body: unknown, fallbackName: string) {
+  const headers: Record<string, string> = { 'X-Client': TAB_ID, 'Content-Type': 'application/json' };
+  if (expectedUser) headers['X-User'] = expectedUser;
+  let res: Response;
+  try {
+    res = await fetch(path, { method: 'POST', headers, body: JSON.stringify(body) });
+  } catch {
+    throw new ApiError(0, 'Cannot reach the server. Check your internet connection.', 'offline');
+  }
+  if (!res.ok) {
+    const data = await res.json().catch(() => null);
+    throw new ApiError(res.status, data?.error ?? 'The download failed. Please try again.', data?.code);
+  }
+  const url = URL.createObjectURL(await res.blob());
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = /filename="([^"]+)"/.exec(res.headers.get('Content-Disposition') ?? '')?.[1] ?? fallbackName;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(url), 10_000);
+}
+
 export const api = {
   get: <T>(path: string) => request<T>('GET', path),
   post: <T>(path: string, body?: unknown) => request<T>('POST', path, body),

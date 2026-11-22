@@ -14,7 +14,8 @@
     "preview": "node server/start.ts",
     "share": "npm run build && node server/start.ts --lan",
     "admin:reset": "node scripts/reset-password.ts",
-    "secrets": "node scripts/make-secrets.mjs"
+    "secrets": "node scripts/make-secrets.mjs",
+    "backup:restore": "node scripts/restore-backup.ts"
   },
   "dependencies": {
     "@emotion/react": "^11.13.3",
