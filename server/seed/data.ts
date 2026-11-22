@@ -1,17 +1,8 @@
-import {
-  Patient,
-  Doctor,
-  ActivityItem,
-  ScheduleItem,
-  Notification,
-  ImagingRecord,
-  LabReport,
-  SavedChart,
-  ChartFormData } from
-'../types';
-import { emptyChartForm } from '../lib/chartForm';
+/** Fictional sample data. Loaded only when an administrator asks for it. */
+import { emptyChartForm } from '../../src/lib/chartForm.ts';
+import type { Appointment, ChartFormData, Doctor, ImagingRecord, LabReport, Patient, SavedChart } from '../../src/types';
 
-export const mockDoctors: Doctor[] = [
+export const DOCTORS: Omit<Doctor, 'active'>[] = [
 {
   id: 'd1',
   name: 'Dr. Sarah Chen',
@@ -37,12 +28,10 @@ export const mockDoctors: Doctor[] = [
   yearsOfExperience: 8
 }];
 
-
-export const mockPatients: Patient[] = [
+export const PATIENTS: Pick<Patient, 'id' | 'name' | 'dob' | 'gender' | 'bloodType' | 'assignedDoctorId' | 'lastUpdated' | 'status' | 'department'>[] = [
 {
   id: 'P-10042',
   name: 'Eleanor Vance',
-  age: 68,
   dob: '1956-03-12',
   gender: 'Female',
   bloodType: 'A+',
@@ -54,7 +43,6 @@ export const mockPatients: Patient[] = [
 {
   id: 'P-10043',
   name: 'James Holden',
-  age: 42,
   dob: '1982-07-22',
   gender: 'Male',
   bloodType: 'O-',
@@ -66,7 +54,6 @@ export const mockPatients: Patient[] = [
 {
   id: 'P-10044',
   name: 'Amos Burton',
-  age: 35,
   dob: '1989-11-05',
   gender: 'Male',
   bloodType: 'B+',
@@ -78,7 +65,6 @@ export const mockPatients: Patient[] = [
 {
   id: 'P-10045',
   name: 'Naomi Nagata',
-  age: 29,
   dob: '1995-02-18',
   gender: 'Female',
   bloodType: 'AB+',
@@ -90,7 +76,6 @@ export const mockPatients: Patient[] = [
 {
   id: 'P-10046',
   name: 'Chrisjen Avasarala',
-  age: 72,
   dob: '1952-09-30',
   gender: 'Female',
   bloodType: 'O+',
@@ -100,146 +85,16 @@ export const mockPatients: Patient[] = [
   department: 'General Practice'
 }];
 
+export const VISITS: (Pick<Appointment, 'patientId' | 'type' | 'mode' | 'minutes'> & { inDays: number; hour: number })[] = [
+  { patientId: 'P-10042', inDays: 1, hour: 9, minutes: 30, type: 'Consultation', mode: 'Video' },
+  { patientId: 'P-10043', inDays: 1, hour: 10, minutes: 45, type: 'Follow-up', mode: 'In person' },
+  { patientId: 'P-10044', inDays: 2, hour: 11, minutes: 30, type: 'Lab Review', mode: 'Video' },
+  { patientId: 'P-10045', inDays: 3, hour: 14, minutes: 60, type: 'Procedure', mode: 'In person' },
+  { patientId: 'P-10046', inDays: 4, hour: 9.5, minutes: 30, type: 'Consultation', mode: 'Video' },
+  { patientId: 'P-10042', inDays: 5, hour: 13, minutes: 30, type: 'Follow-up', mode: 'In person' }
+];
 
-export const mockActivities: ActivityItem[] = [
-{
-  id: 'a1',
-  type: 'ai_correction',
-  description:
-  'AI suggested correction for Respiratory Rate on Patient P-10042',
-  timestamp: '2023-10-24T09:31:00Z',
-  userId: 'd1',
-  patientId: 'P-10042'
-},
-{
-  id: 'a2',
-  type: 'chart_created',
-  description: 'New chart created for James Holden',
-  timestamp: '2023-10-24T10:15:00Z',
-  userId: 'd3',
-  patientId: 'P-10043'
-},
-{
-  id: 'a3',
-  type: 'lab_uploaded',
-  description: 'Comprehensive Metabolic Panel results uploaded',
-  timestamp: '2023-10-23T15:00:00Z',
-  userId: 'system',
-  patientId: 'P-10044'
-},
-{
-  id: 'a4',
-  type: 'imaging_uploaded',
-  description: 'Chest X-Ray (PA/LAT) uploaded',
-  timestamp: '2023-10-22T09:00:00Z',
-  userId: 'system',
-  patientId: 'P-10045'
-},
-{
-  id: 'a5',
-  type: 'field_updated',
-  description: 'Blood pressure manually updated by Dr. Chen',
-  timestamp: '2023-10-24T09:35:00Z',
-  userId: 'd1',
-  patientId: 'P-10042'
-}];
-
-
-export const mockSchedule: ScheduleItem[] = [
-{
-  id: 's1',
-  patientId: 'P-10042',
-  patientName: 'Eleanor Vance',
-  dayOfWeek: 1,
-  startTime: '09:00',
-  endTime: '09:30',
-  type: 'Consultation'
-},
-{
-  id: 's2',
-  patientId: 'P-10043',
-  patientName: 'James Holden',
-  dayOfWeek: 1,
-  startTime: '10:00',
-  endTime: '10:45',
-  type: 'Follow-up'
-},
-{
-  id: 's3',
-  patientId: 'P-10044',
-  patientName: 'Amos Burton',
-  dayOfWeek: 2,
-  startTime: '11:00',
-  endTime: '11:30',
-  type: 'Lab Review'
-},
-{
-  id: 's4',
-  patientId: 'P-10045',
-  patientName: 'Naomi Nagata',
-  dayOfWeek: 3,
-  startTime: '14:00',
-  endTime: '15:00',
-  type: 'Procedure'
-},
-{
-  id: 's5',
-  patientId: 'P-10046',
-  patientName: 'Chrisjen Avasarala',
-  dayOfWeek: 4,
-  startTime: '09:30',
-  endTime: '10:00',
-  type: 'Consultation'
-},
-{
-  id: 's6',
-  patientId: 'P-10042',
-  patientName: 'Eleanor Vance',
-  dayOfWeek: 5,
-  startTime: '13:00',
-  endTime: '13:30',
-  type: 'Follow-up'
-}];
-
-
-export const mockNotifications: Notification[] = [
-{
-  id: 'n1',
-  type: 'assignment',
-  message: 'New patient Eleanor Vance (P-10042) has been assigned to you',
-  timestamp: new Date(Date.now() - 1000 * 60 * 30).toISOString(),
-  isRead: false,
-  patientId: 'P-10042'
-},
-{
-  id: 'n2',
-  type: 'update',
-  message:
-  'Patient James Holden (P-10043) profile updated: Blood pressure changed',
-  timestamp: new Date(Date.now() - 1000 * 60 * 60 * 2).toISOString(),
-  isRead: false,
-  patientId: 'P-10043'
-},
-{
-  id: 'n3',
-  type: 'assignment',
-  message:
-  'New patient Chrisjen Avasarala (P-10046) has been assigned to you',
-  timestamp: new Date(Date.now() - 1000 * 60 * 60 * 24).toISOString(),
-  isRead: true,
-  patientId: 'P-10046'
-},
-{
-  id: 'n4',
-  type: 'update',
-  message: 'Patient Amos Burton (P-10044) lab results uploaded',
-  timestamp: new Date(Date.now() - 1000 * 60 * 60 * 48).toISOString(),
-  isRead: true,
-  patientId: 'P-10044'
-}];
-
-
-export const mockImaging: ImagingRecord[] = [
+export const IMAGING: Omit<ImagingRecord, 'version'>[] = [
 {
   id: 'i1',
   patientId: 'P-10042',
@@ -349,9 +204,8 @@ export const mockImaging: ImagingRecord[] = [
   orderedBy: 'Dr. Emily Rodriguez'
 }];
 
-
-// Sample report files live in public/reports/ (see scripts/generate-sample-reports.mjs)
-export const mockLabReports: LabReport[] = [
+// The files are in ./reports (rebuild with: node scripts/generate-sample-reports.mjs)
+export const REPORTS: Omit<LabReport, 'fileUrl' | 'fileType' | 'fileSize'>[] = [
 {
   id: 'lr1',
   patientId: 'P-10042',
@@ -359,9 +213,6 @@ export const mockLabReports: LabReport[] = [
   department: 'Clinical Biochemistry',
   reportDate: '2023-10-21',
   fileName: 'P-10042-comprehensive-metabolic-panel.pdf',
-  fileUrl: '/reports/P-10042-comprehensive-metabolic-panel.pdf',
-  fileType: 'application/pdf',
-  fileSize: 7262,
   uploadedBy: 'Admin User',
   uploadedAt: '2023-10-21T11:45:00Z'
 },
@@ -372,9 +223,6 @@ export const mockLabReports: LabReport[] = [
   department: 'Endocrinology & Immunoassay',
   reportDate: '2023-10-21',
   fileName: 'P-10042-vitamin-d.pdf',
-  fileUrl: '/reports/P-10042-vitamin-d.pdf',
-  fileType: 'application/pdf',
-  fileSize: 3770,
   uploadedBy: 'Admin User',
   uploadedAt: '2023-10-21T11:45:00Z'
 },
@@ -385,9 +233,6 @@ export const mockLabReports: LabReport[] = [
   department: 'Clinical Biochemistry',
   reportDate: '2023-10-21',
   fileName: 'P-10042-lipid-profile.pdf',
-  fileUrl: '/reports/P-10042-lipid-profile.pdf',
-  fileType: 'application/pdf',
-  fileSize: 5149,
   uploadedBy: 'Admin User',
   uploadedAt: '2023-10-21T11:45:00Z'
 },
@@ -398,9 +243,6 @@ export const mockLabReports: LabReport[] = [
   department: 'Clinical Biochemistry',
   reportDate: '2023-10-23',
   fileName: 'P-10043-lipid-profile.pdf',
-  fileUrl: '/reports/P-10043-lipid-profile.pdf',
-  fileType: 'application/pdf',
-  fileSize: 5285,
   uploadedBy: 'Admin User',
   uploadedAt: '2023-10-23T11:45:00Z'
 },
@@ -411,9 +253,6 @@ export const mockLabReports: LabReport[] = [
   department: 'Clinical Biochemistry',
   reportDate: '2023-10-23',
   fileName: 'P-10043-hba1c.pdf',
-  fileUrl: '/reports/P-10043-hba1c.pdf',
-  fileType: 'application/pdf',
-  fileSize: 3946,
   uploadedBy: 'Admin User',
   uploadedAt: '2023-10-23T11:45:00Z'
 },
@@ -424,9 +263,6 @@ export const mockLabReports: LabReport[] = [
   department: 'Endocrinology & Immunoassay',
   reportDate: '2023-10-23',
   fileName: 'P-10043-thyroid-profile.pdf',
-  fileUrl: '/reports/P-10043-thyroid-profile.pdf',
-  fileType: 'application/pdf',
-  fileSize: 4151,
   uploadedBy: 'Admin User',
   uploadedAt: '2023-10-23T11:45:00Z'
 },
@@ -437,9 +273,6 @@ export const mockLabReports: LabReport[] = [
   department: 'Clinical Biochemistry',
   reportDate: '2023-10-23',
   fileName: 'P-10044-comprehensive-metabolic-panel.pdf',
-  fileUrl: '/reports/P-10044-comprehensive-metabolic-panel.pdf',
-  fileType: 'application/pdf',
-  fileSize: 7079,
   uploadedBy: 'Admin User',
   uploadedAt: '2023-10-23T11:45:00Z'
 },
@@ -450,9 +283,6 @@ export const mockLabReports: LabReport[] = [
   department: 'Hematology',
   reportDate: '2023-10-23',
   fileName: 'P-10044-complete-blood-count.pdf',
-  fileUrl: '/reports/P-10044-complete-blood-count.pdf',
-  fileType: 'application/pdf',
-  fileSize: 5212,
   uploadedBy: 'Admin User',
   uploadedAt: '2023-10-23T11:45:00Z'
 },
@@ -463,9 +293,6 @@ export const mockLabReports: LabReport[] = [
   department: 'Endocrinology & Immunoassay',
   reportDate: '2023-10-23',
   fileName: 'P-10044-vitamin-b12-and-d.pdf',
-  fileUrl: '/reports/P-10044-vitamin-b12-and-d.pdf',
-  fileType: 'application/pdf',
-  fileSize: 4004,
   uploadedBy: 'Admin User',
   uploadedAt: '2023-10-23T11:45:00Z'
 },
@@ -476,9 +303,6 @@ export const mockLabReports: LabReport[] = [
   department: 'Clinical Biochemistry',
   reportDate: '2023-10-05',
   fileName: 'P-10045-cardiac-markers.pdf',
-  fileUrl: '/reports/P-10045-cardiac-markers.pdf',
-  fileType: 'application/pdf',
-  fileSize: 4189,
   uploadedBy: 'Admin User',
   uploadedAt: '2023-10-05T11:45:00Z'
 },
@@ -489,9 +313,6 @@ export const mockLabReports: LabReport[] = [
   department: 'Clinical Biochemistry',
   reportDate: '2023-10-05',
   fileName: 'P-10045-electrolytes-and-thyroid.pdf',
-  fileUrl: '/reports/P-10045-electrolytes-and-thyroid.pdf',
-  fileType: 'application/pdf',
-  fileSize: 4971,
   uploadedBy: 'Admin User',
   uploadedAt: '2023-10-05T11:45:00Z'
 },
@@ -502,9 +323,6 @@ export const mockLabReports: LabReport[] = [
   department: 'Hematology',
   reportDate: '2023-10-05',
   fileName: 'P-10045-complete-blood-count.pdf',
-  fileUrl: '/reports/P-10045-complete-blood-count.pdf',
-  fileType: 'application/pdf',
-  fileSize: 5478,
   uploadedBy: 'Admin User',
   uploadedAt: '2023-10-05T11:45:00Z'
 },
@@ -515,9 +333,6 @@ export const mockLabReports: LabReport[] = [
   department: 'Clinical Biochemistry',
   reportDate: '2023-10-20',
   fileName: 'P-10046-diabetes-panel.pdf',
-  fileUrl: '/reports/P-10046-diabetes-panel.pdf',
-  fileType: 'application/pdf',
-  fileSize: 4356,
   uploadedBy: 'Admin User',
   uploadedAt: '2023-10-20T11:45:00Z'
 },
@@ -528,9 +343,6 @@ export const mockLabReports: LabReport[] = [
   department: 'Clinical Biochemistry',
   reportDate: '2023-10-20',
   fileName: 'P-10046-kidney-function.pdf',
-  fileUrl: '/reports/P-10046-kidney-function.pdf',
-  fileType: 'application/pdf',
-  fileSize: 4786,
   uploadedBy: 'Admin User',
   uploadedAt: '2023-10-20T11:45:00Z'
 },
@@ -541,9 +353,6 @@ export const mockLabReports: LabReport[] = [
   department: 'Endocrinology & Immunoassay',
   reportDate: '2023-10-20',
   fileName: 'P-10046-thyroid-profile.pdf',
-  fileUrl: '/reports/P-10046-thyroid-profile.pdf',
-  fileType: 'application/pdf',
-  fileSize: 4018,
   uploadedBy: 'Admin User',
   uploadedAt: '2023-10-20T11:45:00Z'
 },
@@ -554,13 +363,9 @@ export const mockLabReports: LabReport[] = [
   department: 'Clinical Biochemistry',
   reportDate: '2023-10-20',
   fileName: 'P-10046-lipid-profile.pdf',
-  fileUrl: '/reports/P-10046-lipid-profile.pdf',
-  fileType: 'application/pdf',
-  fileSize: 4706,
   uploadedBy: 'Admin User',
   uploadedAt: '2023-10-20T11:45:00Z'
 }];
-
 
 // Previous charts only list what was filled in; everything else stays blank
 // (shown as "-" in the chart viewer).
@@ -573,7 +378,7 @@ const chartData = (data: Partial<ChartFormData>): ChartFormData => ({
 
 // Each patient's newest chart only records this visit's findings; the medical
 // record falls back to earlier charts for everything else.
-export const mockSavedCharts: SavedChart[] = [
+export const SAVED_CHARTS: Omit<SavedChart, 'version'>[] = [
 {
   id: 'sc11',
   patientId: 'P-10042',

@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import { motion } from 'framer-motion';
 import { ImageIcon, XIcon } from 'lucide-react';
 import { ImagingRecord, Patient } from '../types';
+import { formatDateOnly } from '../lib/chartForm';
 
 // Shows "-" for anything not recorded yet
 const show = (value?: string) => value && value.trim() ? value : '-';
@@ -28,7 +29,7 @@ export function ImagingViewerModal({
 
   const isPending = record.status === 'Pending';
   const details = [
-  { label: 'Study Date', value: new Date(record.date).toLocaleString() },
+  { label: 'Study Date', value: record.date.length > 10 ? new Date(record.date).toLocaleString() : formatDateOnly(record.date) },
   { label: 'Body Part', value: record.bodyPart },
   { label: 'Ordered By', value: record.orderedBy },
   { label: 'Reported By', value: record.radiologist }];
@@ -81,9 +82,15 @@ export function ImagingViewerModal({
         </div>
 
         <div className="p-6 overflow-y-auto flex-1 space-y-6">
-          {record.thumbnailUrl ?
+          {record.fileUrl && record.fileType === 'application/pdf' ?
+          <iframe
+            src={record.fileUrl}
+            title={record.type}
+            className="w-full h-[60vh] bg-white" /> :
+
+          record.fileUrl ?
           <img
-            src={record.thumbnailUrl}
+            src={record.fileUrl}
             alt={record.type}
             className="w-full max-h-80 object-contain rounded-xl bg-slate-900" /> :
 

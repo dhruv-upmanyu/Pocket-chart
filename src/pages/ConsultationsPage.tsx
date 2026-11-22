@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { CaptionsIcon, DoorOpenIcon, FileCheckIcon, SearchIcon, VideoIcon } from 'lucide-react';
 import { useData } from '../lib/store';
-import { upcomingVisits } from '../lib/format';
+import { clockTime, upcomingVisits, whenLabel } from '../lib/format';
 import { Avatar, EmptyState, PageHeader } from '../components/ui';
 
 const STEPS = [
@@ -12,9 +12,9 @@ const STEPS = [
 ] as const;
 
 export function ConsultationsPage() {
-  const { patients, schedule, charts } = useData();
+  const { patients, appointments, charts } = useData();
   const [query, setQuery] = useState('');
-  const visits = upcomingVisits(schedule);
+  const visits = upcomingVisits(appointments);
   const q = query.trim().toLowerCase();
   const rows = patients
     .filter((p) => p.status !== 'Archived' && `${p.name} ${p.id}`.toLowerCase().includes(q))
@@ -23,7 +23,7 @@ export function ConsultationsPage() {
       next: visits.find((v) => v.patientId === patient.id),
       past: charts.filter((c) => c.patientId === patient.id && c.consultation).length
     }))
-    .sort((a, b) => (a.next?.inDays ?? 99) - (b.next?.inDays ?? 99));
+    .sort((a, b) => (a.next ? Date.parse(a.next.startsAt) : 9e15) - (b.next ? Date.parse(b.next.startsAt) : 9e15));
 
   return (
     <div className="space-y-6">
@@ -61,7 +61,7 @@ export function ConsultationsPage() {
               <div className="min-w-0 flex-1">
                 <p className="font-medium text-slate-900">{patient.name}</p>
                 <p className="text-xs text-slate-500">
-                  {next ? `${next.when}, ${next.startTime} · ${next.type}` : 'No visit scheduled'}
+                  {next ? `${whenLabel(next.startsAt)}, ${clockTime(next.startsAt)} · ${next.type}` : 'No visit scheduled'}
                   {past > 0 && ` · ${past} video visit${past > 1 ? 's' : ''} saved`}
                 </p>
               </div>

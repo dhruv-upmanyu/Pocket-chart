@@ -16,7 +16,7 @@ import { toast } from 'sonner';
 import { useData } from '../lib/store';
 import { changePatient, copyLatestChart, deletePatient } from '../lib/actions';
 import { ageFromDob } from '../lib/chartForm';
-import { mockDoctors } from '../data/mockData';
+import { PatientFormModal } from '../components/PatientForm';
 import { Avatar, EmptyState, Modal, PageHeader, StatusBadge } from '../components/ui';
 import { Patient, User } from '../types';
 
@@ -32,35 +32,67 @@ const DEFAULT_SORT = 'Last Updated (Newest)';
 const STATUSES = ['All', 'Active', 'Review Needed', 'Archived'];
 
 function MoveChart({ patient, user, onClose }: { patient: Patient; user: User; onClose: () => void }) {
+  const doctors = useData().doctors.filter((d) => d.active);
   const [doctorId, setDoctorId] = useState(patient.assignedDoctorId);
-  const doctor = mockDoctors.find((d) => d.id === doctorId);
+  const [busy, setBusy] = useState(false);
+  const doctor = doctors.find((d) => d.id === doctorId);
   return (
     <Modal title={`Move ${patient.name}'s chart`} onClose={onClose}>
       <label className="block text-sm font-medium text-slate-700">
         New doctor and department
         <select value={doctorId} onChange={(e) => setDoctorId(e.target.value)} className="input mt-1.5">
-          {mockDoctors.map((d) => (
+          {!doctor && <option value={doctorId}>Choose a doctor</option>}
+          {doctors.map((d) => (
             <option key={d.id} value={d.id}>
-              {d.name} ({d.department})
+              {d.name}
+              {d.department && ` (${d.department})`}
             </option>
           ))}
         </select>
       </label>
+      {user.role === 'Doctor' && doctor && doctor.id !== user.id && (
+        <p className="mt-2 text-xs text-amber-700">You will lose access to this patient's record.</p>
+      )}
       <button
-        disabled={doctorId === patient.assignedDoctorId}
-        onClick={() => {
+        disabled={busy || !doctor || doctorId === patient.assignedDoctorId}
+        onClick={async () => {
           if (!doctor) return;
-          changePatient(
-            patient.id,
-            { assignedDoctorId: doctor.id, department: doctor.department },
-            user,
-            `${patient.name} moved to ${doctor.name}`
-          );
-          toast.success(`Moved to ${doctor.name}`);
-          onClose();
+          setBusy(true);
+          if (await changePatient(patient.id, { assignedDoctorId: doctor.id })) {
+            toast.success(`Moved to ${doctor.name}`);
+            onClose();
+          } else setBusy(false);
         }}
         className="btn btn-primary mt-4 w-full">
         Move chart
+      </button>
+    </Modal>
+  );
+}
+
+function DeletePatient({ patient, onClose }: { patient: Patient; onClose: () => void }) {
+  const [typed, setTyped] = useState('');
+  const [busy, setBusy] = useState(false);
+  return (
+    <Modal title={`Delete ${patient.name}`} onClose={onClose}>
+      <p className="text-sm text-slate-700">
+        This permanently deletes their charts, files and appointments. Archive instead if you might need them.
+      </p>
+      <label className="mt-3 block text-sm text-slate-700">
+        Type {patient.id} to confirm
+        <input name="confirm-delete" value={typed} onChange={(e) => setTyped(e.target.value)} className="input mt-1" />
+      </label>
+      <button
+        disabled={busy || typed !== patient.id}
+        onClick={async () => {
+          setBusy(true);
+          if (await deletePatient(patient.id, typed)) {
+            toast.success(`${patient.name} deleted`);
+            onClose();
+          } else setBusy(false);
+        }}
+        className="btn btn-danger mt-4 w-full">
+        Delete permanently
       </button>
     </Modal>
   );
@@ -72,6 +104,8 @@ export function PatientsPage({ user }: { user: User }) {
   const [params, setParams] = useSearchParams();
   const [search, setSearch] = useState('');
   const [moving, setMoving] = useState<Patient | null>(null);
+  const [deleting, setDeleting] = useState<Patient | null>(null);
+  const [adding, setAdding] = useState(false);
 
   const status = params.get('status') ?? 'All';
   const sort = params.get('sort') ?? DEFAULT_SORT;
@@ -96,27 +130,19 @@ export function PatientsPage({ user }: { user: User }) {
   const confirmCopy = (p: Patient, hasDraft: boolean) => {
     if (!hasDraft || window.confirm(`Replace the unsaved draft for ${p.name}?`)) copy(p);
   };
-  const toggleArchive = (p: Patient) => {
+  const toggleArchive = async (p: Patient) => {
     const archived = p.status === 'Archived';
-    const verb = archived ? 'restored' : 'archived';
-    changePatient(p.id, { status: archived ? 'Active' : 'Archived' }, user, `${p.name} ${verb}`);
-    toast.success(`${p.name} ${verb}`);
-  };
-  const remove = (p: Patient) => {
-    if (!window.confirm(`Permanently delete ${p.name} with all their charts and reports?`)) return;
-    deletePatient(p.id, user);
-    toast.success(`${p.name} deleted`);
+    if (await changePatient(p.id, { status: archived ? 'Active' : 'Archived' }))
+      toast.success(`${p.name} ${archived ? 'restored' : 'archived'}`);
   };
 
   return (
     <div className="space-y-5">
       <PageHeader title="Patient Charts" subtitle="Manage and review structured electronic health records.">
-        {isAdmin && (
-          <Link to="/admin" className="btn btn-primary">
-            <PlusIcon className="h-4 w-4" />
-            Add patient
-          </Link>
-        )}
+        <button onClick={() => setAdding(true)} className="btn btn-primary">
+          <PlusIcon className="h-4 w-4" />
+          Add patient
+        </button>
       </PageHeader>
 
       <div className="card flex flex-col gap-3 p-3 md:flex-row">
@@ -184,7 +210,7 @@ export function PatientsPage({ user }: { user: User }) {
                   {p.status === 'Archived' ? <ArchiveRestoreIcon className="h-4 w-4" /> : <ArchiveIcon className="h-4 w-4" />}
                 </button>
                 {isAdmin && (
-                  <button onClick={() => remove(p)} className="icon-btn hover:text-red-600" title="Delete" aria-label="Delete">
+                  <button onClick={() => setDeleting(p)} className="icon-btn hover:text-red-600" title="Delete" aria-label="Delete">
                     <Trash2Icon className="h-4 w-4" />
                   </button>
                 )}
@@ -195,6 +221,8 @@ export function PatientsPage({ user }: { user: User }) {
         {!rows.length && <EmptyState icon={UsersIcon} title="No patients found" text="Try another name, ID or status." />}
       </div>
 
+      {adding && <PatientFormModal user={user} onClose={() => setAdding(false)} onAdded={(id) => navigate(`/patients/${id}`)} />}
+      {deleting && <DeletePatient patient={deleting} onClose={() => setDeleting(null)} />}
       {moving && <MoveChart patient={moving} user={user} onClose={() => setMoving(null)} />}
     </div>
   );

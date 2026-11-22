@@ -4,20 +4,22 @@ import { motion, AnimatePresence } from 'framer-motion';
 import {
   AlertOctagonIcon,
   ArrowLeftIcon,
+  CalendarPlusIcon,
+  DownloadIcon,
   FileClockIcon,
   FileTextIcon,
   ImageIcon,
   MicIcon,
   MicroscopeIcon,
+  PencilIcon,
   SaveIcon,
   UserIcon,
   UserXIcon,
   VideoIcon
 } from 'lucide-react';
 import { toast } from 'sonner';
-import { mockDoctors, mockImaging } from '../data/mockData';
 import { useData } from '../lib/store';
-import { addReport, discardDraft, removeReport, saveEditedChart, saveNewChart } from '../lib/actions';
+import { discardDraft, recordViewed, removeDocument, saveEditedChart, saveNewChart, uploadReport } from '../lib/actions';
 import { useScribe } from '../lib/scribe';
 import { formErrors, recordedAllergy, safetyAlerts } from '../lib/clinical';
 import { ageFromDob, chartDate, cleanChartForm, emptyChartForm, formatDateOnly } from '../lib/chartForm';
@@ -25,11 +27,12 @@ import { timeAgo } from '../lib/format';
 import { DictationPanel } from '../components/DictationPanel';
 import { ChartForm } from '../components/ChartForm';
 import { ChartDetailsModal } from '../components/ChartDetailsModal';
-import { ImagingViewerModal } from '../components/ImagingViewerModal';
+import { ImagingRecords } from '../components/ImagingRecords';
+import { PatientFormModal } from '../components/PatientForm';
 import { MedicalRecord } from '../components/MedicalRecord';
 import { LabReports } from '../components/LabReports';
 import { Avatar, EmptyState, StatusBadge } from '../components/ui';
-import { ChartFormData, ImagingRecord, Patient, User } from '../types';
+import { ChartFormData, Patient, User } from '../types';
 
 const TABS = [
   { id: 'details', label: 'Patient Details', icon: UserIcon },
@@ -50,7 +53,7 @@ export function PatientChartPage({ user }: { user: User }) {
   if (!patient)
     return (
       <div className="card">
-        <EmptyState icon={UserXIcon} title="Patient not found" text="They may have been deleted." />
+        <EmptyState icon={UserXIcon} title="Patient not found" text="They may have been removed, or assigned to another doctor." />
       </div>
     );
   return <PatientChart patient={patient} user={user} />;
@@ -59,7 +62,7 @@ export function PatientChartPage({ user }: { user: User }) {
 function PatientChart({ patient, user }: { patient: Patient; user: User }) {
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
-  const { reports, activities } = useData();
+  const { reports, activities, doctors } = useData();
   const scribe = useScribe(patient.id);
   const { draft, history } = scribe;
 
@@ -68,7 +71,9 @@ function PatientChart({ patient, user }: { patient: Patient; user: User }) {
   const setTab = (tab: TabType) => setSearchParams(tab === 'details' ? {} : { tab }, { replace: true });
 
   const [selectedChartId, setSelectedChartId] = useState<string | null>(null);
-  const [selectedImaging, setSelectedImaging] = useState<ImagingRecord | null>(null);
+  const [editing, setEditing] = useState(false);
+  const [saving, setSaving] = useState(false);
+  useEffect(() => recordViewed(patient.id), [patient.id]);
   const selectedChart = history.find((c) => c.id === selectedChartId);
   const tabList = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -80,22 +85,33 @@ function PatientChart({ patient, user }: { patient: Patient; user: User }) {
     else if (tab.left < box.left) list.scrollLeft -= box.left - tab.left;
   }, [activeTab]);
 
-  const doctor = mockDoctors.find((d) => d.id === patient.assignedDoctorId);
-  const imaging = mockImaging.filter((i) => i.patientId === patient.id);
+  const doctor = doctors.find((d) => d.id === patient.assignedDoctorId);
   const recent = activities.filter((a) => a.patientId === patient.id).slice(0, 4);
   const allergy = recordedAllergy(history);
   const alerts = safetyAlerts(draft.form, history);
   const blank = isBlank(draft.form);
 
-  const handleSaveNewChart = () => {
+  const handleSaveNewChart = async () => {
     const errors = formErrors(draft.form);
     if (errors.length) {
       toast.error('Please fix before saving', { description: errors.join('. ') });
       return;
     }
-    if (alerts.length && !window.confirm(`Safety warning:\n\n${alerts.join('\n')}\n\nSave anyway?`)) return;
-    saveNewChart(patient.id, user, draft);
-    toast.success('New chart saved successfully');
+    const followUp = draft.form.nextVisitDate;
+    setSaving(true);
+    // The server checks allergies again, then asks before saving
+    const saved = await saveNewChart(patient.id, draft);
+    setSaving(false);
+    if (!saved) return;
+    toast.success(
+      'New chart saved successfully',
+      followUp
+        ? {
+            duration: 10000,
+            action: { label: 'Book follow-up', onClick: () => navigate(`/schedule?book=${patient.id}&date=${followUp}`) }
+          }
+        : undefined
+    );
     setTab('details');
     window.scrollTo({ top: 0 });
   };
@@ -121,9 +137,23 @@ function PatientChart({ patient, user }: { patient: Patient; user: User }) {
                 {patient.gender}, {ageFromDob(patient.dob)} yrs · Blood {patient.bloodType} · {doctor?.name ?? 'Unassigned'} ·
                 Updated {timeAgo(patient.lastUpdated)}
               </p>
+              {(patient.phone || patient.email || patient.emergencyContact) && (
+                <p className="mt-1 break-words text-xs text-slate-500">
+                  {[patient.phone, patient.email, patient.emergencyContact && `Emergency: ${patient.emergencyContact}`].filter(Boolean).join(' · ')}
+                </p>
+              )}
             </div>
           </div>
           <div className="flex flex-wrap gap-2">
+            <button onClick={() => setEditing(true)} className="icon-btn" aria-label="Edit patient details" title="Edit patient details">
+              <PencilIcon className="h-4 w-4" />
+            </button>
+            <a href={`/api/patients/${patient.id}/export`} download className="icon-btn" aria-label="Export record" title="Export record">
+              <DownloadIcon className="h-4 w-4" />
+            </a>
+            <Link to={`/schedule?book=${patient.id}`} className="icon-btn" aria-label="Book appointment" title="Book appointment">
+              <CalendarPlusIcon className="h-4 w-4" />
+            </Link>
             <button onClick={() => setTab('new_chart')} className="btn btn-secondary">
               <MicIcon className="h-4 w-4" />
               Voice Chart
@@ -202,7 +232,7 @@ function PatientChart({ patient, user }: { patient: Patient; user: User }) {
                       <li key={a.id} className="text-sm text-slate-700">
                         {a.description}
                         <span className="block text-xs text-slate-500">
-                          {a.userName ?? mockDoctors.find((d) => d.id === a.userId)?.name ?? 'System'} · {timeAgo(a.timestamp)}
+                          {a.userName} · {timeAgo(a.timestamp)}
                         </span>
                       </li>
                     ))}
@@ -212,48 +242,21 @@ function PatientChart({ patient, user }: { patient: Patient; user: User }) {
             </div>
 
             <div className="min-w-0 lg:col-span-8 xl:col-span-9">
-              <MedicalRecord patientId={patient.id} user={user} charts={history} highlightField={fieldToHighlight} />
+              <MedicalRecord patientId={patient.id} charts={history} highlightField={fieldToHighlight} />
             </div>
           </div>
         )}
 
-        {activeTab === 'imaging' && (
-          <div className="card overflow-hidden">
-            <h2 className="border-b border-slate-200 px-6 py-4 font-semibold text-slate-900">Imaging Records</h2>
-            <div className="divide-y divide-slate-100">
-              {imaging.map((record) => (
-                <div key={record.id} className="flex items-center justify-between gap-3 p-4 hover:bg-slate-50 sm:p-6">
-                  <div className="flex min-w-0 items-center gap-4">
-                    <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-lg bg-slate-100 text-slate-500">
-                      <ImageIcon className="h-6 w-6" />
-                    </span>
-                    <div>
-                      <h3 className="font-medium text-slate-900">{record.type}</h3>
-                      <p className="text-sm text-slate-500">
-                        {new Date(record.date).toLocaleDateString()} · {record.status}
-                      </p>
-                    </div>
-                  </div>
-                  <button onClick={() => setSelectedImaging(record)} className="text-sm font-medium text-blue-600">
-                    View
-                  </button>
-                </div>
-              ))}
-              {!imaging.length && <EmptyState icon={ImageIcon} title="No imaging records found" />}
-            </div>
-          </div>
-        )}
+        {activeTab === 'imaging' && <ImagingRecords patient={patient} canEdit={user.role === 'Administrator'} />}
 
         {activeTab === 'labs' && (
           <LabReports
             patient={patient}
             reports={reports.filter((r) => r.patientId === patient.id)}
             canUpload={user.role === 'Administrator'}
-            uploaderName={user.name}
-            onUpload={(report) => addReport(report, user)}
-            onRemove={(report) => {
-              removeReport(report, user);
-              toast.success('Report removed');
+            onUpload={(details, file) => uploadReport(patient.id, details, file)}
+            onRemove={async (report) => {
+              if (await removeDocument(report.id)) toast.success('Report removed');
             }}
           />
         )}
@@ -283,7 +286,7 @@ function PatientChart({ patient, user }: { patient: Patient; user: User }) {
               <ChartForm patient={patient} user={user} draft={draft} />
               <div className="card sticky bottom-2 z-10 flex flex-wrap items-center justify-between gap-2 p-3">
                 <span className="pl-2 text-xs text-slate-500">
-                  {blank ? 'Speak, type or fill the form.' : 'Draft saved on this device. Review before saving.'}
+                  {blank ? 'Speak, type or fill the form.' : 'Draft saves to your account. Review before saving.'}
                 </span>
                 <div className="flex gap-2">
                   {(!blank || draft.transcript) && (
@@ -293,7 +296,7 @@ function PatientChart({ patient, user }: { patient: Patient; user: User }) {
                       Discard
                     </button>
                   )}
-                  <button onClick={handleSaveNewChart} disabled={blank} className="btn btn-primary">
+                  <button onClick={handleSaveNewChart} disabled={blank || saving} className="btn btn-primary">
                     <SaveIcon className="h-4 w-4" />
                     Save New Chart
                   </button>
@@ -311,21 +314,12 @@ function PatientChart({ patient, user }: { patient: Patient; user: User }) {
             chart={selectedChart}
             patient={patient}
             onClose={() => setSelectedChartId(null)}
-            onSave={(chart) => saveEditedChart(chart, user)}
+            onSave={saveEditedChart}
           />
         )}
       </AnimatePresence>
 
-      <AnimatePresence>
-        {selectedImaging && (
-          <ImagingViewerModal
-            key={selectedImaging.id}
-            record={selectedImaging}
-            patient={patient}
-            onClose={() => setSelectedImaging(null)}
-          />
-        )}
-      </AnimatePresence>
+      {editing && <PatientFormModal user={user} patient={patient} onClose={() => setEditing(false)} />}
     </div>
   );
 }

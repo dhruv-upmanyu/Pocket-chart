@@ -12,12 +12,13 @@ import {
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { useData } from '../lib/store';
-import { editDraft } from '../lib/actions';
+import { editDraft, endRoom } from '../lib/actions';
+import { api, errorMessage } from '../lib/api';
 import { useScribe } from '../lib/scribe';
 import { recordedAllergy, safetyAlerts } from '../lib/clinical';
 import { ageFromDob, latestValue } from '../lib/chartForm';
 import { useLocalMedia } from '../lib/useLocalMedia';
-import { randomId, roomIdFor, useConsultation, type CallStatus } from '../lib/useConsultation';
+import { useConsultation, type CallStatus } from '../lib/useConsultation';
 import { CallStage, DeviceToggles, SelfView } from '../components/CallStage';
 import { LiveNotes } from '../components/LiveNotes';
 import { appendLine } from '../lib/transcript';
@@ -31,7 +32,7 @@ const MESSAGES: Partial<Record<CallStatus, string>> = {
     'Starting video... If this takes over 20 seconds, the two networks may be blocking a direct call. Try the same Wi-Fi, or use Meet / Zoom mode.',
   reconnecting: 'Connection lost. Trying to reconnect...',
   ended: 'Consultation ended.',
-  error: 'Could not reach the call server. Run the app with "npm run dev" or "npm run share", then refresh.'
+  error: 'Could not reach the call server, or this room was ended. Refresh to open it again.'
 };
 
 type Mode = 'lobby' | 'call' | 'external';
@@ -103,19 +104,35 @@ function VisitHeader({ patient, children }: { patient: Patient; children?: React
   );
 }
 
-function useInviteLink(room: string) {
-  const [origin, setOrigin] = useState(window.location.origin);
+interface Room {
+  room: string;
+  secret: string;
+  addresses: string[]; // this computer's Wi-Fi addresses, in share mode
+}
+
+/** The server gives the same room until the visit ends, so a link sent earlier keeps working. */
+function useRoom(patientId: string) {
+  const [room, setRoom] = useState<Room>();
+  const [error, setError] = useState('');
   useEffect(() => {
-    fetch('/api/consult/info')
-      .then((r) => r.json() as Promise<{ addresses: string[] }>)
-      .then(({ addresses }) => {
-        // A "localhost" link would not open on the patient's phone
-        if (addresses[0] && /^(?:localhost|127\.)/.test(window.location.hostname))
-          setOrigin(`${window.location.protocol}//${addresses[0]}:${window.location.port}`);
-      })
-      .catch(() => undefined);
-  }, []);
-  return room ? `${origin}/join/${room}` : '';
+    let live = true;
+    api.post<Room>('/api/rooms', { patientId }).then(
+      (r) => live && setRoom(r),
+      (e: unknown) => live && setError(errorMessage(e))
+    );
+    return () => {
+      live = false;
+    };
+  }, [patientId]);
+
+  let link = '';
+  if (room) {
+    const { origin, protocol, hostname, port } = window.location;
+    // A "localhost" link would not open on the patient's phone
+    const local = room.addresses[0] && /^(?:localhost|127\.)/.test(hostname);
+    link = `${local ? `${protocol}//${room.addresses[0]}:${port}` : origin}/join/${room.room}`;
+  }
+  return { room: room?.room ?? '', secret: room?.secret ?? '', link, error };
 }
 
 function InviteLink({ link }: { link: string }) {
@@ -155,19 +172,7 @@ function BuiltInVisit({ patient, user, mode, setMode }: { patient: Patient; user
   const scribe = useScribe(patient.id);
   const [notes, setNotes] = useState(false);
 
-  // Per patient and per browser tab, so refreshing rejoins the same room
-  const storageKey = `consult-key:${patient.id}`;
-  const [secret] = useState(() => {
-    const key = sessionStorage.getItem(storageKey) ?? randomId();
-    sessionStorage.setItem(storageKey, key);
-    return key;
-  });
-  const [room, setRoom] = useState('');
-  useEffect(() => {
-    // Hashing needs HTTPS or localhost, the same as the camera
-    if (crypto.subtle) void roomIdFor(secret).then(setRoom);
-  }, [secret]);
-  const link = useInviteLink(room);
+  const { room, secret, link, error: roomError } = useRoom(patient.id);
   const inCall = mode === 'call';
 
   const call = useConsultation({
@@ -180,7 +185,14 @@ function BuiltInVisit({ patient, user, mode, setMode }: { patient: Patient; user
     notes,
     // Captions are kept only while the doctor has notes switched on
     onCaption: (text) => {
-      if (notes) scribe.setTranscript((t) => (t.length < MAX_TRANSCRIPT ? appendLine(t, 'Patient', text) : t));
+      if (!notes) return;
+      scribe.setTranscript((t) => (t.length < MAX_TRANSCRIPT ? appendLine(t, 'Patient', text) : t));
+      // Captions only ever arrive after the patient agreed
+      editDraft(patient.id, (d) =>
+        d.consultation && !d.consultation.patientConsented
+          ? { ...d, consultation: { ...d.consultation, patientConsented: true } }
+          : d
+      );
     }
   });
 
@@ -210,12 +222,12 @@ function BuiltInVisit({ patient, user, mode, setMode }: { patient: Patient; user
         ...d,
         consultation: (() => {
           const startedAt = d.consultation?.startedAt ?? new Date(connectedAt).toISOString();
-          return { startedAt, seconds: Math.round((Date.now() - Date.parse(startedAt)) / 1000) };
+          return { ...d.consultation, startedAt, seconds: Math.round((Date.now() - Date.parse(startedAt)) / 1000) };
         })()
       }));
     void call.leave();
     media.release();
-    sessionStorage.removeItem(storageKey);
+    void endRoom(room);
     navigate(`/patients/${patient.id}?tab=new_chart`);
   };
 
@@ -237,6 +249,7 @@ function BuiltInVisit({ patient, user, mode, setMode }: { patient: Patient; user
                 Send this link to the patient. They need no login, and wait until you admit them.
               </p>
               <InviteLink link={link} />
+              {roomError && <p role="alert" className="text-xs text-red-600">{roomError}</p>}
               {media.problem && <p className="text-xs text-amber-700">{media.problem}</p>}
               <button onClick={() => setMode('call')} disabled={!media.ready || !room} className="btn btn-primary w-full py-3">
                 <VideoIcon className="h-4 w-4" />

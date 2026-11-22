@@ -2,6 +2,7 @@ import { useMemo } from 'react';
 import { NavLink } from 'react-router-dom';
 import {
   ActivityIcon,
+  CalendarIcon,
   CrossIcon,
   EarIcon,
   FlagIcon,
@@ -44,7 +45,8 @@ const Heading = ({ children }: { children: React.ReactNode }) => (
 );
 
 export function Sidebar({ user, onLogout, open, onClose }: SidebarProps) {
-  const { patients, charts } = useData();
+  const { patients, charts, accounts } = useData();
+  const waiting = accounts.filter((a) => a.status === 'pending').length;
   const critical = useMemo(
     () => computeFlags(patients, charts).filter((f) => f.metrics[0].severity === 'critical').length,
     [patients, charts]
@@ -71,6 +73,7 @@ export function Sidebar({ user, onLogout, open, onClose }: SidebarProps) {
           <Heading>Care</Heading>
           <Item to="/dashboard" icon={LayoutDashboardIcon} label="Dashboard" />
           <Item to="/patients" icon={UsersIcon} label="Patient Charts" />
+          <Item to="/schedule" icon={CalendarIcon} label="Schedule" />
           <Item to="/consultations" icon={VideoIcon} label="Video Consultation" />
           <Item to="/flagged" icon={FlagIcon} label="View Flagged" count={critical} />
 
@@ -81,7 +84,7 @@ export function Sidebar({ user, onLogout, open, onClose }: SidebarProps) {
           {user.role === 'Administrator' && (
             <>
               <Heading>Administration</Heading>
-              <Item to="/admin" icon={ShieldAlertIcon} label="System Admin" />
+              <Item to="/admin" icon={ShieldAlertIcon} label="System Admin" count={waiting} />
             </>
           )}
         </nav>

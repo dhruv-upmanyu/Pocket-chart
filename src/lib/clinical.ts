@@ -2,8 +2,8 @@
  * Simple rule checks on chart values: out-of-range flags, form validation and allergy warnings.
  * These are demo-grade reminders, not medical decision support.
  */
-import { AUTO_FILL_SCORE, type ExtractedField } from './extractFields';
-import { latestValue, sortChartsNewestFirst } from './chartForm';
+import { AUTO_FILL_SCORE, type ExtractedField } from './extractFields.ts';
+import { latestValue, sortChartsNewestFirst } from './chartForm.ts';
 import type { ChartFormData, FlaggedItem, FlaggedMetric, Patient, SavedChart, TextFieldKey } from '../types';
 
 type Severity = FlaggedMetric['severity'];

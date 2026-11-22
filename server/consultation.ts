@@ -1,17 +1,16 @@
 /**
- * Signalling for video consultations, served by the Vite servers and by server/start.mjs.
+ * Signalling for video consultations.
  *
  * Audio, video and captions go straight between the two browsers (WebRTC). This server only
  * introduces them to each other, and only after the doctor has admitted the patient.
- * Rooms live in memory: nothing is written to disk or logged.
  *
- * A room id is a hash of the doctor's secret, so knowing the invite link is not enough to
- * open that room as the doctor, even before the doctor has opened it.
+ *   - Opening a room as the doctor needs a login that owns that room (checked by `authorizeDoctor`).
+ *   - A room id is a hash of the room's secret, so the invite link alone proves nothing.
+ *   - Live state is in memory. A waiting patient never causes a database query.
  */
 import { createHash } from 'node:crypto';
 import type { IncomingMessage, ServerResponse } from 'node:http';
-import { networkInterfaces } from 'node:os';
-import type { Connect, Plugin } from 'vite';
+import { clientIp, sameOrigin, sendJson } from './lib/http.ts';
 
 const API = '/api/consult/';
 const ID = /^[a-f0-9]{32}$/;
@@ -36,47 +35,36 @@ interface Room {
   turnedAway: Set<string>;
 }
 
+export interface SignallingOptions {
+  ipHeader: string;
+  /** Resolves to null when refused, otherwise to a hook that watches the doctor's stream. */
+  authorizeDoctor: (req: IncomingMessage, room: string) => Promise<((res: ServerResponse) => void) | null>;
+}
+
+export interface Signalling {
+  /** Returns false when the request is not for signalling. */
+  handle(req: IncomingMessage, res: ServerResponse): boolean;
+  isOpen(room: string): boolean;
+  /** Ends a room for both sides. */
+  close(room: string): void;
+  shutdown(): void;
+}
+
+export const roomOf = (doctorKey: string) => createHash('sha256').update(doctorKey).digest('hex').slice(0, 32);
+
 const push = (res: ServerResponse | undefined, message: object) => {
   if (res && !res.writableEnded) res.write(`data: ${JSON.stringify(message)}\n\n`);
 };
 
-const roomOf = (doctorKey: string) => createHash('sha256').update(doctorKey).digest('hex').slice(0, 32);
+const json = (res: ServerResponse, status: number) => sendJson(res, status, {});
 
-const json = (res: ServerResponse, status: number, body: object = {}) => {
-  res.writeHead(status, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
-  res.end(JSON.stringify(body));
-};
-
-function sameOrigin(req: IncomingMessage) {
-  if (req.headers['sec-fetch-site'] === 'cross-site') return false;
-  const { origin } = req.headers;
-  if (!origin) return true;
-  // HTTP/2 sends :authority in place of Host
-  const host = req.headers.host ?? req.headers[':authority'];
-  try {
-    return new URL(origin).host === host;
-  } catch {
-    return false;
-  }
-}
-
-/** This computer's Wi-Fi/LAN addresses, most likely one first. */
-function lanAddresses() {
-  return Object.entries(networkInterfaces())
-    .filter(([name]) => !/vethernet|virtualbox|vmware|wsl|docker|loopback/i.test(name))
-    .flatMap(([, list]) => list ?? [])
-    .filter((a) => a.family === 'IPv4' && !a.internal && !a.address.startsWith('169.254.'))
-    .map((a) => a.address)
-    .sort((a, b) => Number(b.startsWith('192.168.')) - Number(a.startsWith('192.168.')));
-}
-
-export function createHandler(lan: boolean, ipHeader = ''): Connect.NextHandleFunction {
+export function createSignalling({ ipHeader, authorizeDoctor }: SignallingOptions): Signalling {
   const rooms = new Map<string, Room>();
   const streamsByIp = new Map<string, number>();
   let streams = 0;
 
-  // ipHeader is only set behind a proxy that overwrites it
-  const ipOf = (req: IncomingMessage) => (ipHeader ? String(req.headers[ipHeader] ?? '') : '');
+  // Without a proxy header every local visitor looks the same, so only the global cap applies
+  const ipOf = (req: IncomingMessage) => (ipHeader ? clientIp(req, ipHeader) : '');
 
   function hasCapacity(req: IncomingMessage) {
     if (streams >= MAX_STREAMS) return false;
@@ -126,7 +114,7 @@ export function createHandler(lan: boolean, ipHeader = ''): Connect.NextHandleFu
     res.on('close', () => clearInterval(beat));
   }
 
-  function events(req: IncomingMessage, res: ServerResponse, query: URLSearchParams) {
+  async function events(req: IncomingMessage, res: ServerResponse, query: URLSearchParams) {
     const id = query.get('room') ?? '';
     const key = query.get('key') ?? '';
     const tab = query.get('tab') ?? '';
@@ -134,9 +122,12 @@ export function createHandler(lan: boolean, ipHeader = ''): Connect.NextHandleFu
     if (query.get('role') === 'doctor' && roomOf(key) !== id) return json(res, 403);
     if (!hasCapacity(req)) return json(res, 429);
 
-    let room = rooms.get(id);
-
     if (query.get('role') === 'doctor') {
+      const watch = await authorizeDoctor(req, id);
+      if (!watch) return json(res, 403);
+      if (req.socket.destroyed) return; // left during the check
+      // Looked up after the check: it may have changed while waiting
+      let room = rooms.get(id);
       if (!room) {
         if (!makeSpace()) return json(res, 503);
         room = { doctorKey: key, seen: Date.now(), turnedAway: new Set() };
@@ -145,6 +136,7 @@ export function createHandler(lan: boolean, ipHeader = ''): Connect.NextHandleFu
       if (room.doctorKey !== key) return json(res, 403);
       const current = room;
       openStream(req, res);
+      watch(res);
       current.doctor?.end();
       current.doctor = res;
       push(res, { type: 'open' });
@@ -164,6 +156,7 @@ export function createHandler(lan: boolean, ipHeader = ''): Connect.NextHandleFu
 
     if (query.get('role') !== 'guest') return json(res, 400);
 
+    const room = rooms.get(id);
     openStream(req, res);
     const refuse = (type: string) => {
       push(res, { type });
@@ -214,6 +207,8 @@ export function createHandler(lan: boolean, ipHeader = ''): Connect.NextHandleFu
       const guest = room.guest;
 
       if (key === room.doctorKey) {
+        // The secret acts only while its owner's signed-in stream is open
+        if (!room.doctor) return json(res, 409);
         if (type === 'admit' && guest?.stream) {
           guest.admitted = true;
           push(guest.stream, { type: 'admitted' });
@@ -227,10 +222,7 @@ export function createHandler(lan: boolean, ipHeader = ''): Connect.NextHandleFu
         } else if (type === 'signal' && guest?.admitted) {
           push(guest.stream, { type: 'signal', data });
         } else if (type === 'end') {
-          push(guest?.stream, { type: 'ended' });
-          guest?.stream?.end();
-          room.doctor?.end();
-          rooms.delete(body.room);
+          close(body.room);
         } else return json(res, 409);
       } else if (guest && key === guest.key) {
         if (type === 'signal' && guest.admitted) {
@@ -246,26 +238,46 @@ export function createHandler(lan: boolean, ipHeader = ''): Connect.NextHandleFu
     });
   }
 
-  return (req, res, next) => {
-    if (!req.url?.startsWith(API)) return next();
-    if (!sameOrigin(req)) return json(res, 403);
-    const url = new URL(req.url, 'http://local');
-    const action = url.pathname.slice(API.length);
-    if (action === 'events' && req.method === 'GET') return events(req, res, url.searchParams);
-    if (action === 'send' && req.method === 'POST') return receive(req, res);
-    if (action === 'info' && req.method === 'GET') return json(res, 200, { addresses: lan ? lanAddresses() : [] });
-    json(res, 404);
-  };
-}
+  function close(id: string) {
+    const room = rooms.get(id);
+    if (!room) return;
+    rooms.delete(id);
+    push(room.guest?.stream, { type: 'ended' });
+    room.guest?.stream?.end();
+    push(room.doctor, { type: 'ended' });
+    room.doctor?.end();
+  }
 
-export function consultationServer({ lan }: { lan: boolean }): Plugin {
   return {
-    name: 'medscribe-consultation',
-    configureServer(server) {
-      server.middlewares.use(createHandler(lan));
+    handle(req, res) {
+      if (!req.url?.startsWith(API)) return false;
+      if (!sameOrigin(req)) {
+        json(res, 403);
+        return true;
+      }
+      const url = new URL(req.url, 'http://local');
+      const action = url.pathname.slice(API.length);
+      if (action === 'events' && req.method === 'GET') {
+        events(req, res, url.searchParams).catch((e: Error) => {
+          console.error('signalling failed:', e.message);
+          json(res, 500);
+        });
+      } else if (action === 'send' && req.method === 'POST') {
+        receive(req, res);
+      } else {
+        json(res, 404);
+      }
+      return true;
     },
-    configurePreviewServer(server) {
-      server.middlewares.use(createHandler(lan));
+    isOpen: (id) => rooms.has(id),
+    close,
+    shutdown() {
+      clearInterval(sweep);
+      rooms.forEach((room) => {
+        room.doctor?.end();
+        room.guest?.stream?.end();
+      });
+      rooms.clear();
     }
   };
 }

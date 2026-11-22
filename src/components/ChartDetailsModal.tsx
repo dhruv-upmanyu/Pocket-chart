@@ -10,7 +10,8 @@ import {
   SavedChart,
   TextFieldKey } from
 '../types';
-import { mockDoctors } from '../data/mockData';
+import { useData } from '../lib/store';
+import { ChartHistory } from './ChartHistory';
 import { formErrors } from '../lib/clinical';
 import {
   ageFromDob,
@@ -78,7 +79,7 @@ interface ChartDetailsModalProps {
   chart: SavedChart;
   patient: Patient;
   onClose: () => void;
-  onSave: (chart: SavedChart) => void;
+  onSave: (chart: SavedChart) => Promise<boolean>;
 }
 
 export function ChartDetailsModal({
@@ -90,7 +91,10 @@ export function ChartDetailsModal({
   const [isEditing, setIsEditing] = useState(false);
   const [draft, setDraft] = useState<ChartFormData>(chart.data);
   const data = isEditing ? draft : chart.data;
-  const doctor = mockDoctors.find((d) => d.name === chart.doctorName);
+  const doctor = useData().doctors.find((d) => d.id === chart.authorId);
+  // The version being edited, so a colleague's change is never overwritten silently
+  const [base, setBase] = useState(chart);
+  const [saving, setSaving] = useState(false);
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -101,6 +105,7 @@ export function ChartDetailsModal({
   }, [isEditing, onClose]);
 
   const startEditing = () => {
+    setBase(chart);
     setDraft({
       ...chart.data,
       symptoms: [...chart.data.symptoms],
@@ -109,24 +114,17 @@ export function ChartDetailsModal({
     setIsEditing(true);
   };
 
-  const handleSave = () => {
+  const handleSave = async () => {
     const data = cleanChartForm(draft);
     const errors = formErrors(data);
     if (errors.length) {
       toast.error('Please fix before saving', { description: errors.join('. ') });
       return;
     }
-    // A value changed by hand is no longer the AI's reading
-    const aiConfidence = { ...chart.aiConfidence };
-    (Object.keys(aiConfidence) as TextFieldKey[]).forEach((key) => {
-      if (data[key] !== chart.data[key]) delete aiConfidence[key];
-    });
-    onSave({
-      ...chart,
-      lastModified: new Date().toISOString(),
-      data,
-      aiConfidence
-    });
+    setSaving(true);
+    const saved = await onSave({ ...base, data });
+    setSaving(false);
+    if (!saved) return;
     setIsEditing(false);
     toast.success('Chart updated');
   };
@@ -219,6 +217,7 @@ export function ChartDetailsModal({
                 </button>
                 <button
                 onClick={handleSave}
+                disabled={saving}
                 className="px-4 py-2 bg-blue-600 text-white rounded-lg text-sm font-medium hover:bg-blue-700 transition-colors flex items-center gap-2">
 
                   <SaveIcon className="h-4 w-4" />
@@ -440,6 +439,7 @@ export function ChartDetailsModal({
             </Row>
           </Section>
 
+          {!isEditing && chart.version > 1 && <ChartHistory chart={chart} />}
           {chart.transcript && !isEditing &&
           <details className="no-print rounded-xl border border-slate-200 p-4">
               <summary className="cursor-pointer text-sm font-semibold text-slate-900">Transcript</summary>

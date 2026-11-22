@@ -8,18 +8,17 @@ import { reviewValue } from '../lib/actions';
 import { AUTO_FILL_SCORE } from '../lib/extractFields';
 import { Avatar, EmptyState, PageHeader, SeverityBadge } from '../components/ui';
 import { scoreStyle } from '../lib/scoreStyle';
-import type { FlaggedMetric, User } from '../types';
+import type { FlaggedMetric } from '../types';
 
-export function FlaggedPage({ user }: { user: User }) {
+export function FlaggedPage() {
   const { patients, charts } = useData();
   const items = useMemo(() => computeFlags(patients, charts), [patients, charts]);
 
   // Written into the chart itself, so the chart and this page always agree
-  const review = (patientId: string, metric: FlaggedMetric, value: string, message: string) => {
+  const review = async (patientId: string, metric: FlaggedMetric, value: string, message: string) => {
     const key = metric.chartField;
     if (!key || key === 'symptoms' || key === 'prescriptions') return;
-    reviewValue(patientId, user, key, value, metric.label);
-    toast.success(message);
+    if (await reviewValue(patientId, key, value, metric.label)) toast.success(message);
   };
 
   return (

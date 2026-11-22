@@ -3,7 +3,6 @@ import { calcBmi, ageFromDob, emptyPrescription, formatDateOnly } from '../lib/c
 import { editDraft } from '../lib/actions';
 import { filledByAi } from '../lib/autofill';
 import type { FormKey } from '../lib/extractFields';
-import { mockDoctors } from '../data/mockData';
 import type { ChartDraft, ChartFormData, Patient, Prescription, TextFieldKey, User } from '../types';
 
 interface FieldDef {
@@ -104,7 +103,6 @@ const readOnlyClass = 'input cursor-not-allowed text-slate-500';
 
 export function ChartForm({ patient, user, draft }: { patient: Patient; user: User; draft: ChartDraft }) {
   const { form } = draft;
-  const author = mockDoctors.find((d) => d.name === user.name);
 
   const change = (recipe: (f: ChartFormData) => Partial<ChartFormData>) =>
     editDraft(patient.id, (d) => ({ ...d, form: { ...d.form, ...recipe(d.form) } }));
@@ -172,7 +170,7 @@ export function ChartForm({ patient, user, draft }: { patient: Patient; user: Us
           <input readOnly value={user.name} className={readOnlyClass} />
         </Row>
         <Row label="Department / Specialization">
-          <input readOnly value={author ? `${author.department} / ${author.specialty}` : user.role} className={readOnlyClass} />
+          <input readOnly value={[user.department, user.specialty].filter(Boolean).join(' / ') || user.role} className={readOnlyClass} />
         </Row>
         {fields(VISIT)}
       </Section>

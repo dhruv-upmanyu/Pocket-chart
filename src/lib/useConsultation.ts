@@ -62,23 +62,17 @@ export function randomId() {
   return [...crypto.getRandomValues(new Uint8Array(16))].map((b) => b.toString(16).padStart(2, '0')).join('');
 }
 
-/** The public room id for a doctor's secret. The server checks the same hash. */
-export async function roomIdFor(secret: string) {
-  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(secret));
-  return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, '0')).join('').slice(0, 32);
-}
-
 /** Text from the other side is one line, so it cannot pose as another speaker in the transcript. */
 const oneLine = (value: unknown) =>
   typeof value === 'string' ? value.replace(/\s+/g, ' ').trim().slice(0, 1000) : '';
 
-function iceServers(): RTCIceServer[] {
-  // None needed on one computer or one Wi-Fi. Set VITE_ICE_SERVERS (STUN/TURN JSON) for calls over the internet.
+/** STUN/TURN from the server: relay credentials must not be built into the public bundle. */
+async function loadIceServers(room: string): Promise<RTCIceServer[]> {
   try {
-    const env = (import.meta as unknown as { env: Record<string, string | undefined> }).env;
-    return env.VITE_ICE_SERVERS ? JSON.parse(env.VITE_ICE_SERVERS) : [];
+    const res = await fetch(`/api/ice?room=${room}`);
+    return res.ok ? ((await res.json()) as { iceServers: RTCIceServer[] }).iceServers : [];
   } catch {
-    return [];
+    return []; // still works on the same network
   }
 }
 
@@ -123,6 +117,18 @@ export function useConsultation({ role, room, secret, name, active, media, notes
     // Both queues keep signalling messages in order
     let outgoing = Promise.resolve();
     let incoming = Promise.resolve();
+    let refusals = 0;
+    let ice: Promise<RTCIceServer[]> | undefined;
+    let iceLoadedAt = 0;
+    let iceServers: RTCIceServer[] = [];
+    // Relay credentials expire, so they are refreshed during long visits
+    async function prepareIce() {
+      if (!ice || Date.now() - iceLoadedAt > 30 * 60_000) {
+        iceLoadedAt = Date.now();
+        ice = loadIceServers(room);
+      }
+      iceServers = await ice;
+    }
 
     const send = (type: string, data?: unknown) => {
       outgoing = outgoing
@@ -156,7 +162,7 @@ export function useConsultation({ role, room, secret, name, active, media, notes
     function createPeer(id: string) {
       closePeer();
       session = id;
-      const conn = new RTCPeerConnection({ iceServers: iceServers() });
+      const conn = new RTCPeerConnection({ iceServers });
       pc = conn;
 
       const dc = conn.createDataChannel('medscribe', { negotiated: true, id: 0 });
@@ -216,6 +222,8 @@ export function useConsultation({ role, room, secret, name, active, media, notes
 
     async function makeOffer() {
       setStatus('linking');
+      await prepareIce();
+      if (closed) return;
       const id = randomId();
       const conn = createPeer(id);
       try {
@@ -241,6 +249,8 @@ export function useConsultation({ role, room, secret, name, active, media, notes
       }
       if (signal.description.type === 'offer' && role === 'guest') {
         setStatus('linking');
+        await prepareIce();
+        if (closed) return;
         const conn = createPeer(signal.session);
         await conn.setRemoteDescription(signal.description);
         for (const t of conn.getTransceivers()) {
@@ -277,6 +287,12 @@ export function useConsultation({ role, room, secret, name, active, media, notes
         case 'guest': {
           setGuestName(e.name);
           if (!e.admitted) {
+            // The server restarted and forgot. This is the same tab we are still talking to: its id
+            // is random and known only to it, so nobody else can be let in this way.
+            if (e.tab === peerTab && pc?.connectionState === 'connected') {
+              void send('admit');
+              break;
+            }
             closePeer();
             peerTab = '';
             setStatus('knocking');
@@ -302,6 +318,7 @@ export function useConsultation({ role, room, secret, name, active, media, notes
           setStatus('waiting-guest');
           break;
         case 'waiting':
+          if (pc?.connectionState === 'connected') break; // keep talking while the doctor's side re-admits
           closePeer();
           setStatus('waiting-admit');
           break;
@@ -313,7 +330,7 @@ export function useConsultation({ role, room, secret, name, active, media, notes
           break;
         case 'no-room':
           source?.close();
-          setStatus('no-room');
+          if (pc?.connectionState !== 'connected') setStatus('no-room');
           retry = setTimeout(listen, 3000);
           break;
         case 'busy':
@@ -332,11 +349,19 @@ export function useConsultation({ role, room, secret, name, active, media, notes
       const query = new URLSearchParams({ room, role, key: secret, tab, name });
       const es = new EventSource(`/api/consult/events?${query}`);
       source = es;
-      es.onmessage = (e) => handle(JSON.parse(e.data) as ServerEvent);
+      es.onmessage = (e) => {
+        refusals = 0;
+        handle(JSON.parse(e.data) as ServerEvent);
+      };
       es.onerror = () => {
         if (closed || source !== es) return;
         // CLOSED means the server refused; otherwise the browser retries by itself
-        if (es.readyState === EventSource.CLOSED && !retry) {
+        if (es.readyState !== EventSource.CLOSED || retry) return;
+        // Also how a restarting server looks, so try for about two minutes before giving up
+        if (++refusals <= 12) {
+          if (!pc) setStatus('connecting');
+          retry = setTimeout(listen, Math.min(15_000, 1000 * 2 ** refusals));
+        } else {
           setStatus('error');
           closed = true;
         }
@@ -344,10 +369,13 @@ export function useConsultation({ role, room, secret, name, active, media, notes
     }
 
     shutdown.current = () => finish('ended');
+    const onPageHide = () => source?.close();
+    window.addEventListener('pagehide', onPageHide);
     setStatus('connecting');
     listen();
 
     return () => {
+      window.removeEventListener('pagehide', onPageHide);
       closed = true;
       clearTimeout(retry);
       source?.close();

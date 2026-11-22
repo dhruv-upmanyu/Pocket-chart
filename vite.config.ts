@@ -1,13 +1,18 @@
 import { defineConfig } from 'vite'
 import react from '@vitejs/plugin-react'
-import basicSsl from '@vitejs/plugin-basic-ssl'
-import { consultationServer } from './server/consultation'
 
 // https://vitejs.dev/config/
-export default defineConfig(({ mode }) => {
-  // "npm run share": HTTPS on the local network, needed for camera access from other devices
-  const lan = mode === 'lan'
-  return {
-    plugins: [react(), consultationServer({ lan }), ...(lan ? [basicSsl()] : [])],
-  }
+// The API is not a Vite plugin: server/dev.ts and server/start.ts both serve it.
+export default defineConfig({
+  plugins: [react()],
+  build: {
+    rollupOptions: {
+      output: {
+        manualChunks: {
+          react: ['react', 'react-dom', 'react-router-dom'],
+          ui: ['framer-motion', 'sonner'],
+        },
+      },
+    },
+  },
 })

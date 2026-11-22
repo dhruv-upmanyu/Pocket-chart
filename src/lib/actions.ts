@@ -1,57 +1,78 @@
-/** Every change to saved data goes through here, so each one is logged under the person who made it. */
+/**
+ * Every change to saved data. The server decides and logs it; these functions send it
+ * and show what went wrong. Each resolves to whether it worked.
+ */
+import { toast } from 'sonner';
+import { api, ApiError, errorMessage, fileToBase64 } from './api';
 import { cleanChartForm, emptyChartForm, sortChartsNewestFirst, todayISO } from './chartForm';
 import { filledByAi } from './autofill';
-import { deleteFile } from './files';
-import { getData, update, type AppData } from './store';
+import { applyChange, dropDraft, getData, holdDraft, reload, setDraft } from './store';
 import type {
-  ActivityType,
+  Appointment,
   ChartDraft,
-  LabReport,
+  DataChange,
+  ImagingRecord,
   Patient,
   RecordChange,
+  Role,
   SavedChart,
-  TextFieldKey,
-  User
+  TextFieldKey
 } from '../types';
 
-export const newId = (prefix: string) =>
-  `${prefix}-${Date.now().toString(36)}${Math.random().toString(36).slice(2, 7)}`;
+const uuid = () =>
+  [...crypto.getRandomValues(new Uint8Array(16))].map((b) => b.toString(16).padStart(2, '0')).join('');
 
-function logged(d: AppData, user: User, type: ActivityType, description: string, patientId?: string): AppData {
-  const timestamp = new Date().toISOString();
-  return {
-    ...d,
-    patients: d.patients.map((p) => (p.id === patientId ? { ...p, lastUpdated: timestamp } : p)),
-    activities: [
-      { id: newId('a'), type, description, timestamp, userId: user.id, userName: user.name, patientId },
-      ...d.activities
-    ].slice(0, 300)
-  };
+type Reply = { change?: DataChange };
+
+/** `send` is repeated with acknowledged=true when the user accepts a safety warning. */
+async function mutate<T extends Reply>(send: (acknowledged: boolean) => Promise<T>, acknowledged = false): Promise<T | null> {
+  try {
+    const result = await send(acknowledged);
+    applyChange(result.change);
+    return result;
+  } catch (e) {
+    if (e instanceof ApiError) {
+      if (e.code === 'signed_out' || e.code === 'user_changed') return null;
+      if (e.code === 'safety' && !acknowledged) {
+        const { alerts } = e.details as { alerts: string[] };
+        return window.confirm(`Safety warning:\n\n${alerts.join('\n')}\n\nSave anyway? This will be logged.`)
+          ? mutate(send, true)
+          : null;
+      }
+      if (e.code === 'stale' || e.status === 404) void reload();
+    }
+    toast.error(errorMessage(e));
+    return null;
+  }
 }
-
-const nameOf = (d: AppData, patientId: string) => d.patients.find((p) => p.id === patientId)?.name ?? patientId;
 
 // ---------- drafts ----------
 
 export const emptyDraft = (): ChartDraft => ({ form: emptyChartForm(), transcript: '', ai: {}, rejected: {} });
 
 export function editDraft(patientId: string, change: (draft: ChartDraft) => ChartDraft) {
-  update((d) => ({
-    ...d,
-    drafts: { ...d.drafts, [patientId]: change(d.drafts[patientId] ?? emptyDraft()) }
-  }));
+  const current = getData().drafts[patientId];
+  const next = change(current ?? emptyDraft());
+  if (next !== current) setDraft(patientId, 'chart', next);
 }
 
-export function discardDraft(patientId: string) {
-  update((d) => ({ ...d, drafts: { ...d.drafts, [patientId]: undefined } }));
+export const discardDraft = (patientId: string) => setDraft(patientId, 'chart', null);
+
+export function editRecordDraft(patientId: string, key: TextFieldKey, value: string | null) {
+  const next = { ...getData().recordDrafts[patientId] };
+  if (value === null) delete next[key];
+  else next[key] = { key, value };
+  setDraft(patientId, 'record', Object.keys(next).length ? next : null);
 }
+
+export const discardRecordDraft = (patientId: string) => setDraft(patientId, 'record', null);
 
 /** Starts a new chart from the patient's latest one. */
 export function copyLatestChart(patientId: string) {
   const latest = sortChartsNewestFirst(getData().charts.filter((c) => c.patientId === patientId))[0];
   if (!latest) return false;
   const blank = emptyChartForm();
-  editDraft(patientId, () => ({
+  setDraft(patientId, 'chart', {
     ...emptyDraft(),
     form: {
       ...latest.data,
@@ -64,233 +85,187 @@ export function copyLatestChart(patientId: string) {
       // Measurements belong to one visit and must be taken again
       bloodPressure: '', pulseRate: '', respiratoryRate: '', temperature: '', oxygenSaturation: ''
     }
-  }));
+  });
   return true;
 }
 
 // ---------- charts ----------
 
-export function saveNewChart(patientId: string, user: User, draft: ChartDraft) {
-  const now = new Date().toISOString();
-  const data = cleanChartForm(draft.form);
+// Kept until a save succeeds, so retrying after a lost reply cannot create two charts
+const newChartIds = new Map<string, string>();
+
+export async function saveNewChart(patientId: string, draft: ChartDraft) {
   const aiConfidence: SavedChart['aiConfidence'] = {};
   (Object.keys(draft.ai) as (keyof typeof draft.ai)[]).forEach((key) => {
     if (key === 'symptoms' || key === 'prescriptions') return;
     const fill = filledByAi(draft, key);
     if (fill) aiConfidence[key] = { score: fill.score };
   });
-  const chart: SavedChart = {
-    id: newId('sc'),
-    patientId,
-    createdAt: now,
-    lastModified: now,
-    doctorName: user.name,
-    data,
-    aiConfidence,
-    consultation: draft.consultation,
-    transcript: draft.transcript.trim() || undefined
-  };
-  update((d) =>
-    logged(
-      { ...d, charts: [chart, ...d.charts], drafts: { ...d.drafts, [patientId]: undefined } },
-      user,
-      draft.consultation ? 'consultation' : 'chart_created',
-      `${draft.consultation ? 'Video consultation chart' : 'New chart'} created for ${nameOf(d, patientId)}`,
-      patientId
-    )
-  );
-}
+  const id = newChartIds.get(patientId) ?? `cht_${uuid()}`;
+  newChartIds.set(patientId, id);
 
-export function saveEditedChart(edited: SavedChart, user: User) {
-  update((d) => {
-    const before = d.charts.find((c) => c.id === edited.id);
-    if (!before) return d;
-    const cleared = new Set(before.clearedFields);
-    (Object.keys(edited.data) as (keyof typeof edited.data)[]).forEach((key) => {
-      if (key === 'symptoms' || key === 'prescriptions') return;
-      if (edited.data[key].trim()) cleared.delete(key);
-      else if (before.data[key].trim()) cleared.add(key);
-    });
-    const chart = { ...edited, clearedFields: [...cleared] };
-    return logged(
-      { ...d, charts: d.charts.map((c) => (c.id === chart.id ? chart : c)) },
-      user,
-      'field_updated',
-      `Chart edited for ${nameOf(d, chart.patientId)}`,
-      chart.patientId
-    );
+  await holdDraft(patientId, 'chart');
+  const result = await mutate(async (acknowledged) => {
+    try {
+      return await api.post<Reply>(`/api/patients/${patientId}/charts`, {
+        id,
+        data: cleanChartForm(draft.form),
+        aiConfidence,
+        consultation: draft.consultation,
+        transcript: draft.transcript,
+        acknowledged
+      });
+    } catch (e) {
+      // The first attempt worked and only its reply was lost
+      if (e instanceof ApiError && e.code === 'duplicate') return { change: { resync: true } } as Reply;
+      throw e;
+    }
   });
+
+  if (!result) {
+    const current = getData().drafts[patientId];
+    if (current) setDraft(patientId, 'chart', current); // not saved, so keep autosaving it
+    return false;
+  }
+  newChartIds.delete(patientId);
+  dropDraft(patientId, 'chart');
+  return true;
 }
 
-function applyChanges(d: AppData, patientId: string, user: User, changes: RecordChange[]): AppData {
-  const now = new Date().toISOString();
-  const latest = sortChartsNewestFirst(d.charts.filter((c) => c.patientId === patientId))[0];
-  const base: SavedChart = latest ?? {
-    id: newId('sc'),
-    patientId,
-    createdAt: now,
-    lastModified: now,
-    doctorName: user.name,
-    data: cleanChartForm(emptyChartForm())
-  };
-  const data = { ...base.data };
-  const aiConfidence = { ...base.aiConfidence };
-  const cleared = new Set<TextFieldKey>(base.clearedFields);
-  changes.forEach(({ key, value, ai }) => {
-    data[key] = value.trim();
-    if (value.trim()) cleared.delete(key);
-    else cleared.add(key);
-    if (ai) aiConfidence[key] = ai;
-    else delete aiConfidence[key];
-  });
-  const chart = { ...base, data, aiConfidence, clearedFields: [...cleared], lastModified: now };
-  return { ...d, charts: latest ? d.charts.map((c) => (c.id === chart.id ? chart : c)) : [chart, ...d.charts] };
+export async function saveEditedChart(chart: SavedChart) {
+  return !!(await mutate((acknowledged) =>
+    api.patch<Reply>(`/api/charts/${chart.id}`, { version: chart.version, data: chart.data, acknowledged })
+  ));
 }
 
-export function saveRecord(patientId: string, user: User, changes: RecordChange[]) {
-  update((d) =>
-    logged(
-      { ...applyChanges(d, patientId, user, changes), recordDrafts: { ...d.recordDrafts, [patientId]: undefined } },
-      user,
-      'field_updated',
-      `Medical record updated for ${nameOf(d, patientId)}`,
-      patientId
-    )
+function latestChartOf(patientId: string) {
+  const latest = sortChartsNewestFirst(getData().charts.filter((c) => c.patientId === patientId))[0];
+  return { baseId: latest?.id ?? null, baseVersion: latest?.version };
+}
+
+export async function saveRecord(patientId: string, changes: RecordChange[]) {
+  await holdDraft(patientId, 'record');
+  const result = await mutate((acknowledged) =>
+    api.patch<Reply>(`/api/patients/${patientId}/record`, { changes, ...latestChartOf(patientId), acknowledged })
   );
+  if (result) {
+    dropDraft(patientId, 'record');
+    return true;
+  }
+  const current = getData().recordDrafts[patientId];
+  if (current) setDraft(patientId, 'record', current);
+  return false;
 }
 
 /** Accept a suggested correction, or confirm the value as it stands. */
-export function reviewValue(patientId: string, user: User, key: TextFieldKey, value: string, label: string) {
-  update((d) => {
-    const recordDraft = { ...d.recordDrafts[patientId] };
-    delete recordDraft[key];
-    return logged(
-      {
-        ...applyChanges(d, patientId, user, [{ key, value }]),
-        recordDrafts: { ...d.recordDrafts, [patientId]: recordDraft }
-      },
-      user,
-      'ai_correction',
-      `${label} reviewed and set to ${value} for ${nameOf(d, patientId)}`,
-      patientId
-    );
-  });
-}
-
-// ---------- reports ----------
-
-export function addReport(report: LabReport, user: User) {
-  update((d) =>
-    logged(
-      {
-        ...d,
-        reports: [report, ...d.reports],
-        notifications: [
-          {
-            id: newId('n'),
-            type: 'update',
-            message: `${report.title} uploaded for ${nameOf(d, report.patientId)} (${report.patientId})`,
-            timestamp: report.uploadedAt,
-            isRead: false,
-            patientId: report.patientId
-          },
-          ...d.notifications
-        ]
-      },
-      user,
-      'lab_uploaded',
-      `${report.title} uploaded`,
-      report.patientId
-    )
+export async function reviewValue(patientId: string, key: TextFieldKey, value: string, label: string) {
+  const result = await mutate((acknowledged) =>
+    api.patch<Reply>(`/api/patients/${patientId}/record`, {
+      changes: [{ key, value }],
+      reviewLabel: label,
+      ...latestChartOf(patientId),
+      acknowledged
+    })
   );
-}
-
-export function removeReport(report: LabReport, user: User) {
-  update((d) =>
-    logged(
-      { ...d, reports: d.reports.filter((r) => r.id !== report.id) },
-      user,
-      'patient_updated',
-      `${report.title} report removed`,
-      report.patientId
-    )
-  );
-  if (report.fileUrl.startsWith('idb:')) deleteFile(report.fileUrl.slice(4)).catch(() => undefined);
+  if (!result) return false;
+  if (getData().recordDrafts[patientId]?.[key]) editRecordDraft(patientId, key, null);
+  return true;
 }
 
 // ---------- patients ----------
 
-export function addPatient(input: Omit<Patient, 'id' | 'lastUpdated' | 'age'>, user: User) {
-  const d0 = getData();
-  // Never reuse the number of a deleted patient that still appears in the activity log
-  const used = [...d0.patients.map((p) => p.id), ...d0.activities.map((a) => a.patientId ?? '')];
-  const id = `P-${Math.max(10000, ...used.map((v) => Number(v.slice(2)) || 0)) + 1}`;
-  const now = new Date().toISOString();
-  const patient: Patient = { ...input, id, age: 0, lastUpdated: now };
-  update((d) =>
-    logged(
-      {
-        ...d,
-        patients: [patient, ...d.patients],
-        notifications: [
-          {
-            id: newId('n'),
-            type: 'assignment',
-            message: `New patient ${patient.name} (${id}) has been registered`,
-            timestamp: now,
-            isRead: false,
-            patientId: id
-          },
-          ...d.notifications
-        ]
-      },
-      user,
-      'patient_updated',
-      `${patient.name} registered`,
-      id
-    )
-  );
-  return id;
+export type PatientInput = Pick<
+  Patient,
+  'name' | 'dob' | 'gender' | 'bloodType' | 'phone' | 'email' | 'emergencyContact' | 'assignedDoctorId'
+>;
+
+export async function addPatient(input: PatientInput) {
+  return (await mutate(() => api.post<Reply & { id: string }>('/api/patients', input)))?.id ?? '';
 }
 
-export function changePatient(patientId: string, change: Partial<Patient>, user: User, description: string) {
-  update((d) =>
-    logged(
-      { ...d, patients: d.patients.map((p) => (p.id === patientId ? { ...p, ...change } : p)) },
-      user,
-      'patient_updated',
-      description,
-      patientId
-    )
-  );
+export async function changePatient(patientId: string, change: Partial<Patient>) {
+  return !!(await mutate(() => api.patch<Reply>(`/api/patients/${patientId}`, change)));
 }
 
-export function deletePatient(patientId: string, user: User) {
-  const files = getData().reports.filter((r) => r.patientId === patientId && r.fileUrl.startsWith('idb:'));
-  update((d) =>
-    logged(
-      {
-        ...d,
-        patients: d.patients.filter((p) => p.id !== patientId),
-        charts: d.charts.filter((c) => c.patientId !== patientId),
-        reports: d.reports.filter((r) => r.patientId !== patientId),
-        schedule: d.schedule.filter((s) => s.patientId !== patientId),
-        notifications: d.notifications.filter((n) => n.patientId !== patientId),
-        drafts: { ...d.drafts, [patientId]: undefined },
-        recordDrafts: { ...d.recordDrafts, [patientId]: undefined }
-      },
-      user,
-      'patient_updated',
-      `${nameOf(d, patientId)} and their charts deleted`,
-      patientId
-    )
-  );
-  files.forEach((r) => deleteFile(r.fileUrl.slice(4)).catch(() => undefined));
+export async function deletePatient(patientId: string, confirm: string) {
+  return !!(await mutate(() => api.del<Reply>(`/api/patients/${patientId}`, { confirm })));
 }
+
+export function recordViewed(patientId: string) {
+  api.post(`/api/patients/${patientId}/viewed`).catch(() => undefined);
+}
+
+// ---------- documents ----------
+
+const encodeFile = async (file: File | null) => (file ? { name: file.name, base64: await fileToBase64(file) } : undefined);
+
+export async function uploadReport(
+  patientId: string,
+  details: { title: string; department: string; reportDate: string; notes: string },
+  file: File
+) {
+  return !!(await mutate(async () =>
+    api.post<Reply>(`/api/patients/${patientId}/documents`, { kind: 'lab', ...details, file: await encodeFile(file) })
+  ));
+}
+
+export type ImagingInput = Omit<ImagingRecord, 'id' | 'patientId' | 'version' | 'fileUrl' | 'fileName' | 'fileType'>;
+
+export async function saveImaging(patientId: string, details: ImagingInput, file: File | null, existing?: ImagingRecord) {
+  return !!(await mutate(async () => {
+    const body = { ...details, file: await encodeFile(file) };
+    return existing
+      ? api.patch<Reply>(`/api/documents/${existing.id}`, { ...body, version: existing.version })
+      : api.post<Reply>(`/api/patients/${patientId}/documents`, { kind: 'imaging', ...body });
+  }));
+}
+
+export async function removeDocument(id: string) {
+  return !!(await mutate(() => api.del<Reply>(`/api/documents/${id}`)));
+}
+
+// ---------- appointments ----------
+
+export type AppointmentInput = Pick<Appointment, 'patientId' | 'startsAt' | 'minutes' | 'type' | 'mode' | 'notes'>;
+
+export async function bookAppointment(input: AppointmentInput) {
+  return !!(await mutate(() => api.post<Reply>('/api/appointments', input)));
+}
+
+export async function changeAppointment(appointment: Appointment, change: Partial<Appointment>) {
+  return !!(await mutate(() =>
+    api.patch<Reply>(`/api/appointments/${appointment.id}`, { ...change, version: appointment.version })
+  ));
+}
+
+// ---------- accounts (administrators) ----------
+
+export async function inviteUser(input: { name: string; email: string; role: Role; department: string; specialty: string }) {
+  return (await mutate(() => api.post<Reply & { link: string }>('/api/users', input)))?.link ?? '';
+}
+
+export async function changeAccount(id: string, change: { role?: Role; status?: 'active' | 'disabled' }) {
+  return !!(await mutate(() => api.patch<Reply>(`/api/users/${id}`, change)));
+}
+
+export async function createPasswordLink(id: string) {
+  return (await mutate(() => api.post<Reply & { link: string }>(`/api/users/${id}/password-link`)))?.link ?? '';
+}
+
+export async function rejectAccount(id: string) {
+  return !!(await mutate(() => api.del<Reply>(`/api/users/${id}`)));
+}
+
+export async function setSamples(load: boolean) {
+  return !!(await mutate(() => (load ? api.post<Reply>('/api/samples') : api.del<Reply>('/api/samples'))));
+}
+
+// ---------- other ----------
 
 export function markNotificationsRead(id?: string) {
-  update((d) => ({
-    ...d,
-    notifications: d.notifications.map((n) => (!id || n.id === id ? { ...n, isRead: true } : n))
-  }));
+  void mutate(() => api.post<Reply>('/api/notifications/read', id ? { id } : {}));
+}
+
+export async function endRoom(room: string) {
+  return !!(await mutate(() => api.del<Reply>(`/api/rooms/${room}`)));
 }

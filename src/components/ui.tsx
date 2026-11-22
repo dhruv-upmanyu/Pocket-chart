@@ -1,6 +1,6 @@
 import { useEffect } from 'react';
 import { createPortal } from 'react-dom';
-import { AlertOctagonIcon, AlertTriangleIcon, InfoIcon, XIcon, type LucideIcon } from 'lucide-react';
+import { AlertOctagonIcon, AlertTriangleIcon, InfoIcon, Loader2Icon, WifiOffIcon, XIcon, type LucideIcon } from 'lucide-react';
 import type { ChartStatus, FlaggedMetric } from '../types';
 
 const AVATAR_COLOURS = [
@@ -79,6 +79,28 @@ export function EmptyState({ icon: Icon, title, text }: { icon: LucideIcon; titl
       </span>
       <p className="font-medium text-slate-900">{title}</p>
       {text && <p className="max-w-sm text-sm text-slate-500">{text}</p>}
+    </div>
+  );
+}
+
+export function Loading({ full }: { full?: boolean }) {
+  return (
+    <div role="status" className={`flex items-center justify-center gap-2 text-sm text-slate-500 ${full ? 'page-bg min-h-screen' : 'py-24'}`}>
+      <Loader2Icon className="h-5 w-5 animate-spin" />
+      Loading...
+    </div>
+  );
+}
+
+export function FullScreenError({ message, onRetry }: { message: string; onRetry: () => void }) {
+  return (
+    <div className="page-bg flex min-h-screen items-center justify-center p-4">
+      <div className="card max-w-sm p-6 text-center">
+        <EmptyState icon={WifiOffIcon} title="Could not load" text={message} />
+        <button onClick={onRetry} className="btn btn-primary w-full">
+          Try again
+        </button>
+      </div>
     </div>
   );
 }

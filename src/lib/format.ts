@@ -1,4 +1,4 @@
-import type { ScheduleItem } from '../types';
+import type { Appointment } from '../types';
 
 export function timeAgo(iso: string) {
   const minutes = Math.floor((Date.now() - new Date(iso).getTime()) / 60000);
@@ -16,27 +16,47 @@ export function clock(seconds: number) {
     : `${pad(seconds / 60)}:${pad(seconds % 60)}`;
 }
 
-export const DAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+export function formatBytes(bytes: number) {
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
 
-/** 1-7 for Monday-Sunday, as used by the weekly schedule. */
-export const weekday = (d = new Date()) => d.getDay() || 7;
+// ---------- local dates ----------
 
-/** The weekly schedule as upcoming visits, soonest first. */
-export function upcomingVisits(schedule: ScheduleItem[], now = new Date()) {
-  const time = now.toTimeString().slice(0, 5);
-  return schedule
-    .map((item) => {
-      let inDays = (item.dayOfWeek - weekday(now) + 7) % 7;
-      if (inDays === 0 && item.endTime < time) inDays = 7;
-      const date = new Date(now);
-      date.setDate(date.getDate() + inDays);
-      const when =
-        inDays === 0
-          ? 'Today'
-          : inDays === 1
-            ? 'Tomorrow'
-            : date.toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short' });
-      return { ...item, inDays, when };
-    })
-    .sort((a, b) => a.inDays - b.inDays || a.startTime.localeCompare(b.startTime));
+const pad2 = (n: number) => String(n).padStart(2, '0');
+
+/** YYYY-MM-DD in the viewer's time zone. */
+export const dayKey = (d: Date) => `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
+/** HH:MM in the viewer's time zone, for time inputs. */
+export const timeKey = (d: Date) => `${pad2(d.getHours())}:${pad2(d.getMinutes())}`;
+export const clockTime = (iso: string) => new Date(iso).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+
+export function addDays(d: Date, days: number) {
+  const out = new Date(d);
+  out.setDate(out.getDate() + days);
+  return out;
+}
+
+/** The Monday that starts this date's week, at midnight. */
+export function weekStart(d = new Date()) {
+  const out = addDays(d, 1 - (d.getDay() || 7));
+  out.setHours(0, 0, 0, 0);
+  return out;
+}
+
+export const endsAt = (a: Appointment) => new Date(Date.parse(a.startsAt) + a.minutes * 60000).toISOString();
+
+export function whenLabel(iso: string, now = new Date()) {
+  const day = dayKey(new Date(iso));
+  if (day === dayKey(now)) return 'Today';
+  if (day === dayKey(addDays(now, 1))) return 'Tomorrow';
+  return new Date(iso).toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short' });
+}
+
+/** Scheduled appointments that have not finished, soonest first. */
+export function upcomingVisits(appointments: Appointment[], now = Date.now()) {
+  return appointments
+    .filter((a) => a.status === 'Scheduled' && Date.parse(endsAt(a)) > now)
+    .sort((a, b) => a.startsAt.localeCompare(b.startsAt));
 }

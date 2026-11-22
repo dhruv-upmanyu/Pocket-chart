@@ -22,3 +22,10 @@ dist-ssr
 *.njsproj
 *.sln
 *.sw?
+
+# Local database (patient data)
+.data
+
+# Never commit secrets
+.env
+.env.*

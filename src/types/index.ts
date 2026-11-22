@@ -5,7 +5,21 @@ export interface User {
   name: string;
   email: string;
   role: Role;
-  avatar?: string;
+  department: string;
+  specialty: string;
+  qualification: string;
+  yearsOfExperience?: number;
+}
+
+export type AccountStatus = 'pending' | 'active' | 'disabled';
+
+// An account as administrators see it
+export interface Account extends User {
+  status: AccountStatus;
+  hasPassword: boolean;
+  isDemo: boolean;
+  createdAt: string;
+  lastLoginAt?: string;
 }
 
 export interface Doctor {
@@ -15,6 +29,7 @@ export interface Doctor {
   specialty: string;
   qualification?: string;
   yearsOfExperience?: number;
+  active: boolean; // can be given patients
 }
 
 export type ChartStatus = 'Active' | 'Review Needed' | 'Archived';
@@ -22,7 +37,6 @@ export type ChartStatus = 'Active' | 'Review Needed' | 'Archived';
 export interface Patient {
   id: string;
   name: string;
-  age: number;
   dob: string;
   gender: string;
   bloodType: string;
@@ -30,7 +44,11 @@ export interface Patient {
   lastUpdated: string;
   status: ChartStatus;
   department: string;
-  avatar?: string;
+  phone: string;
+  email: string;
+  emergencyContact: string;
+  isDemo: boolean;
+  version: number;
 }
 
 export type ActivityType =
@@ -40,7 +58,12 @@ export type ActivityType =
 'imaging_uploaded' |
 'ai_correction' |
 'consultation' |
-'patient_updated';
+'patient_updated' |
+'appointment' |
+'account' |
+'security' |
+'access' |
+'safety';
 
 export interface ActivityItem {
   id: string;
@@ -52,19 +75,24 @@ export interface ActivityItem {
   patientId?: string;
 }
 
-export interface ScheduleItem {
+export type AppointmentType = 'Consultation' | 'Follow-up' | 'Lab Review' | 'Procedure';
+
+export interface Appointment {
   id: string;
   patientId: string;
-  patientName: string;
-  dayOfWeek: number; // 1-7 (Mon-Sun)
-  startTime: string; // "09:00"
-  endTime: string; // "09:30"
-  type: 'Consultation' | 'Follow-up' | 'Lab Review' | 'Procedure';
+  doctorId: string;
+  startsAt: string; // ISO time
+  minutes: number;
+  type: AppointmentType;
+  mode: 'Video' | 'In person';
+  status: 'Scheduled' | 'Completed' | 'Cancelled';
+  notes: string;
+  version: number;
 }
 
 export interface Notification {
   id: string;
-  type: 'assignment' | 'update';
+  type: 'assignment' | 'update' | 'appointment' | 'account';
   message: string;
   timestamp: string;
   isRead: boolean;
@@ -97,7 +125,10 @@ export interface ImagingRecord {
   type: string;
   date: string;
   status: 'Completed' | 'Pending';
-  thumbnailUrl?: string;
+  fileUrl?: string;
+  fileName?: string;
+  fileType?: string;
+  version: number;
   bodyPart?: string;
   orderedBy?: string;
   radiologist?: string;
@@ -113,7 +144,7 @@ export interface LabReport {
   department: string; // testing department that issued it
   reportDate: string; // YYYY-MM-DD the lab issued the report
   fileName: string;
-  fileUrl: string; // /reports/... for sample files, idb:<id> for uploads
+  fileUrl: string; // /api/files/<id>, needs a login
   fileType: string; // MIME type
   fileSize: number; // bytes
   uploadedBy: string;
@@ -176,6 +207,8 @@ export interface ChartFormData {
 
 export interface SavedChart {
   id: string;
+  version: number;
+  authorId?: string;
   patientId: string;
   createdAt: string;
   lastModified: string;
@@ -192,6 +225,7 @@ export interface SavedChart {
 export interface Consultation {
   startedAt: string;
   seconds: number;
+  patientConsented?: boolean; // agreed to share captions
 }
 
 // A value the assistant wrote into a chart draft
@@ -222,3 +256,48 @@ export interface RecordChange {
 export type TextFieldKey = Exclude<
   keyof ChartFormData,
   'symptoms' | 'prescriptions'>;
+
+export interface SessionInfo {
+  id: string;
+  device: string;
+  createdAt: string;
+  seenAt: string;
+  current: boolean;
+}
+
+// Everything the signed-in person may see
+export interface AppSnapshot {
+  user: User;
+  patients: Patient[];
+  charts: SavedChart[];
+  reports: LabReport[];
+  imaging: ImagingRecord[];
+  appointments: Appointment[];
+  activities: ActivityItem[];
+  notifications: Notification[];
+  doctors: Doctor[];
+  accounts: Account[]; // administrators only
+  drafts: Record<string, ChartDraft | undefined>;
+  recordDrafts: Record<string, Partial<Record<TextFieldKey, RecordChange>> | undefined>;
+}
+
+export interface Collections {
+  patients: Patient[];
+  charts: SavedChart[];
+  reports: LabReport[];
+  imaging: ImagingRecord[];
+  appointments: Appointment[];
+  activities: ActivityItem[];
+  notifications: Notification[];
+  doctors: Doctor[];
+  accounts: Account[];
+}
+
+// What a change endpoint returns and what live updates carry
+export interface DataChange {
+  upsert?: Partial<Collections>;
+  remove?: Partial<Record<keyof Collections, string[]>>;
+  removePatient?: string; // and everything that belongs to them
+  drafts?: { patientId: string; kind: 'chart' | 'record'; data: unknown }[];
+  resync?: boolean; // reload: what this person may see has changed
+}

@@ -1,9 +1,9 @@
-import { useEffect, useMemo, useRef } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIcon, AlertTriangleIcon, CheckIcon, ClipboardListIcon, FlaskConicalIcon, SaveIcon } from 'lucide-react';
 import { toast } from 'sonner';
-import { SavedChart, TextFieldKey, User } from '../types';
-import { update, useData } from '../lib/store';
-import { reviewValue, saveRecord } from '../lib/actions';
+import { SavedChart, TextFieldKey } from '../types';
+import { useData } from '../lib/store';
+import { discardRecordDraft, editRecordDraft, reviewValue, saveRecord } from '../lib/actions';
 import { formErrors } from '../lib/clinical';
 import { AUTO_FILL_SCORE } from '../lib/extractFields';
 import { calcBmi, chartDate, emptyChartForm, formatDateOnly, latestValue, LatestValue } from '../lib/chartForm';
@@ -46,7 +46,6 @@ const RECORD_FIELDS = [...TEXT_FIELDS, ...SUMMARY_FIELDS, ...VITAL_FIELDS, ...LA
 
 interface MedicalRecordProps {
   patientId: string;
-  user: User;
   charts: SavedChart[]; // newest first
   highlightField?: string | null; // field key or label, e.g. from the Flagged page
 }
@@ -56,8 +55,9 @@ interface MedicalRecordProps {
  * back to the most recent earlier chart that recorded it. Unsaved edits live in the store,
  * so they survive switching tabs or pages.
  */
-export function MedicalRecord({ patientId, user, charts, highlightField }: MedicalRecordProps) {
+export function MedicalRecord({ patientId, charts, highlightField }: MedicalRecordProps) {
   const edits = useData().recordDrafts[patientId];
+  const [saving, setSaving] = useState(false);
   const latest = useMemo(
     () =>
       Object.fromEntries(RECORD_FIELDS.map(({ key }) => [key, latestValue(charts, key)])) as Record<string, LatestValue>,
@@ -90,13 +90,9 @@ export function MedicalRecord({ patientId, user, charts, highlightField }: Medic
   }));
 
   const setValue = (key: TextFieldKey, value: string) =>
-    update((d) => {
-      const next = { ...d.recordDrafts[patientId], [key]: { key, value } };
-      if (value === latest[key].value) delete next[key];
-      return { ...d, recordDrafts: { ...d.recordDrafts, [patientId]: next } };
-    });
+    editRecordDraft(patientId, key, value === latest[key].value ? null : value);
 
-  const handleSave = () => {
+  const handleSave = async () => {
     const errors = formErrors({
       ...emptyChartForm(),
       ...Object.fromEntries(changes.map((c) => [c.key, c.value]))
@@ -105,8 +101,9 @@ export function MedicalRecord({ patientId, user, charts, highlightField }: Medic
       toast.error('Please fix before saving', { description: errors.join('. ') });
       return;
     }
-    saveRecord(patientId, user, changes);
-    toast.success('Changes saved successfully');
+    setSaving(true);
+    if (await saveRecord(patientId, changes)) toast.success('Changes saved successfully');
+    setSaving(false);
   };
 
   const sourceNote = (key: TextFieldKey) => {
@@ -155,9 +152,8 @@ export function MedicalRecord({ patientId, user, charts, highlightField }: Medic
             </span>
             {suggested && (
               <button
-                onClick={() => {
-                  reviewValue(patientId, user, key, suggested, label);
-                  toast.success('Correction saved');
+                onClick={async () => {
+                  if (await reviewValue(patientId, key, suggested, label)) toast.success('Correction saved');
                 }}
                 className="flex items-center gap-1 font-semibold text-emerald-700">
                 <CheckIcon className="h-3.5 w-3.5" />
@@ -165,9 +161,8 @@ export function MedicalRecord({ patientId, user, charts, highlightField }: Medic
               </button>
             )}
             <button
-              onClick={() => {
-                reviewValue(patientId, user, key, latest[key].value, label);
-                toast.success('Value confirmed');
+              onClick={async () => {
+                if (await reviewValue(patientId, key, latest[key].value, label)) toast.success('Value confirmed');
               }}
               className="font-semibold text-slate-700">
               Keep {latest[key].value}
@@ -250,13 +245,13 @@ export function MedicalRecord({ patientId, user, charts, highlightField }: Medic
               Unsaved changes
             </span>
             <button
-              onClick={() => update((d) => ({ ...d, recordDrafts: { ...d.recordDrafts, [patientId]: undefined } }))}
+              onClick={() => discardRecordDraft(patientId)}
               className="btn btn-secondary">
               Discard
             </button>
           </>
         )}
-        <button onClick={handleSave} disabled={!changes.length} className="btn btn-primary">
+        <button onClick={handleSave} disabled={saving || !changes.length} className="btn btn-primary">
           <SaveIcon className="h-4 w-4" />
           Save Changes
         </button>

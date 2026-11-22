@@ -15,8 +15,7 @@ import {
 import { toast } from 'sonner';
 import { LabReport, Patient } from '../types';
 import { formatDateOnly, todayISO } from '../lib/chartForm';
-import { putFile, useFileUrl } from '../lib/files';
-import { newId } from '../lib/actions';
+import { formatBytes } from '../lib/format';
 
 const DEPARTMENTS = [
 'Clinical Biochemistry',
@@ -27,26 +26,17 @@ const DEPARTMENTS = [
 'Histopathology'];
 
 
-// The type comes from the extension, so a renamed file is never opened as a web page
-const FILE_TYPES: Record<string, string> = {
-  '.pdf': 'application/pdf',
-  '.jpg': 'image/jpeg',
-  '.jpeg': 'image/jpeg',
-  '.png': 'image/png',
-  '.doc': 'application/msword',
-  '.docx': 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
-};
-const ACCEPTED_EXTENSIONS = Object.keys(FILE_TYPES);
+// The server also checks that the contents match
+const ACCEPTED_EXTENSIONS = ['.pdf', '.jpg', '.jpeg', '.png', '.doc', '.docx'];
+
+type UploadHandler = (
+  details: {title: string;department: string;reportDate: string;notes: string;},
+  file: File
+) => Promise<boolean>;
 const MAX_FILE_SIZE = 10 * 1024 * 1024; // 10 MB
 
 const inputClass =
 'w-full bg-slate-50 border border-slate-200 rounded-lg p-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500';
-
-const formatBytes = (bytes: number) => {
-  if (bytes < 1024) return `${bytes} B`;
-  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
-  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
-};
 
 const isPdf = (r: LabReport) =>
 r.fileType === 'application/pdf' || r.fileName.toLowerCase().endsWith('.pdf');
@@ -61,9 +51,8 @@ const ReportFileIcon = ({ report }: {report: LabReport;}) => {
 };
 
 function DownloadLink({ report, className, children }: {report: LabReport;className: string;children: React.ReactNode;}) {
-  const url = useFileUrl(report.fileUrl);
   return (
-    <a href={url} download={report.fileName} title="Download" className={className}>
+    <a href={report.fileUrl} download={report.fileName} title="Download" className={className}>
       {children}
     </a>);
 
@@ -109,7 +98,7 @@ function ReportViewer({
 
 
 }: {report: LabReport;onClose: () => void;}) {
-  const url = useFileUrl(report.fileUrl);
+  const url = report.fileUrl;
   return (
     <Overlay onClose={onClose}>
       <div className="px-6 py-4 border-b border-slate-200 flex items-start justify-between gap-4 bg-slate-50">
@@ -154,9 +143,7 @@ function ReportViewer({
             {report.notes}
           </p>
         }
-        {!url ?
-        <p className="p-8 text-center text-sm text-slate-500">Loading file...</p> :
-        isPdf(report) ?
+        {isPdf(report) ?
         <iframe
           src={url}
           title={report.title}
@@ -183,15 +170,9 @@ function ReportViewer({
 
 function UploadReportForm({
   patient,
-  uploaderName,
   onClose,
   onUpload
-
-
-
-
-
-}: {patient: Patient;uploaderName: string;onClose: () => void;onUpload: (report: LabReport) => void;}) {
+}: {patient: Patient;onClose: () => void;onUpload: UploadHandler;}) {
   const [title, setTitle] = useState('');
   const [department, setDepartment] = useState(DEPARTMENTS[0]);
   const [reportDate, setReportDate] = useState(todayISO());
@@ -223,29 +204,9 @@ function UploadReportForm({
   const handleSubmit = async () => {
     if (!file || !canSubmit || saving) return;
     setSaving(true);
-    const id = newId('lr');
-    const fileType = FILE_TYPES[file.name.slice(file.name.lastIndexOf('.')).toLowerCase()];
-    try {
-      await putFile(id, new Blob([file], { type: fileType }));
-    } catch {
-      toast.error('Could not store the file in this browser.');
-      setSaving(false);
-      return;
-    }
-    onUpload({
-      id,
-      patientId: patient.id,
-      title: title.trim(),
-      department,
-      reportDate,
-      fileName: file.name,
-      fileUrl: `idb:${id}`,
-      fileType,
-      fileSize: file.size,
-      uploadedBy: uploaderName,
-      uploadedAt: new Date().toISOString(),
-      notes: notes.trim() || undefined
-    });
+    const ok = await onUpload({ title: title.trim(), department, reportDate, notes: notes.trim() }, file);
+    setSaving(false);
+    if (!ok) return;
     toast.success('Report uploaded');
     onClose();
   };
@@ -378,7 +339,7 @@ function UploadReportForm({
           className="px-4 py-2 bg-blue-600 text-white rounded-lg text-sm font-medium hover:bg-blue-700 transition-colors flex items-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed">
 
           <UploadIcon className="h-4 w-4" />
-          Upload Report
+          {saving ? 'Uploading...' : 'Upload Report'}
         </button>
       </div>
     </Overlay>);
@@ -389,8 +350,7 @@ interface LabReportsProps {
   patient: Patient;
   reports: LabReport[];
   canUpload: boolean; // administrators only
-  uploaderName: string;
-  onUpload: (report: LabReport) => void;
+  onUpload: UploadHandler;
   onRemove: (report: LabReport) => void;
 }
 
@@ -398,7 +358,6 @@ export function LabReports({
   patient,
   reports,
   canUpload,
-  uploaderName,
   onUpload,
   onRemove
 }: LabReportsProps) {
@@ -500,7 +459,6 @@ export function LabReports({
         <UploadReportForm
           key="upload"
           patient={patient}
-          uploaderName={uploaderName}
           onClose={() => setShowUpload(false)}
           onUpload={onUpload} />
 

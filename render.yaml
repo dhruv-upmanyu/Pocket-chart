@@ -1,5 +1,7 @@
-# Render Blueprint: New > Blueprint > pick this repository.
-# One instance only: video call rooms live in that process's memory.
+# Render Blueprint. One instance only: live updates and call rooms live in that process's memory.
+#
+# Render ignores new "sync: false" values on a service that already exists, so add
+# DATABASE_URL and SETUP_CODE by hand in the service's Environment tab.
 services:
   - type: web
     name: pocket-chart-medscribe
@@ -11,11 +13,19 @@ services:
     envVars:
       - key: NODE_VERSION
         value: "22.22.0"
+      - key: NODE_ENV
+        value: production
       - key: HOST
         value: 0.0.0.0
       - key: CLIENT_IP_HEADER
         value: cf-connecting-ip
-      # STUN lets browsers on different networks find each other. It sees IP addresses, never media.
-      # Add a TURN server here for networks that block direct calls.
-      - key: VITE_ICE_SERVERS
+      # Postgres connection string, for example a free Neon database
+      - key: DATABASE_URL
+        sync: false
+      # Needed once, to create the first administrator (npm run secrets makes one)
+      - key: SETUP_CODE
+        sync: false
+      # STUN sees IP addresses, never media. Add a TURN server for networks that block direct calls,
+      # or set CLOUDFLARE_TURN_KEY_ID and CLOUDFLARE_TURN_API_TOKEN in the dashboard.
+      - key: ICE_SERVERS
         value: '[{"urls":"stun:stun.l.google.com:19302"}]'

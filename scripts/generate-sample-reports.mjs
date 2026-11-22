@@ -1,9 +1,9 @@
-// Generates the sample lab report PDFs in public/reports/ (demo data only).
+// Generates the sample lab report PDFs in server/seed/reports/ (demo data only).
 // Run: node scripts/generate-sample-reports.mjs
 // Prints each file's size so src/data/mockData.ts can list them.
 import { mkdirSync, writeFileSync } from 'node:fs';
 
-const OUT_DIR = new URL('../public/reports/', import.meta.url);
+const OUT_DIR = new URL('../server/seed/reports/', import.meta.url);
 
 const PATIENTS = {
   'P-10042': { name: 'Eleanor Vance', age: 68, sex: 'Female', doctor: 'Dr. Sarah Chen' },

@@ -13,14 +13,14 @@ import {
   UsersIcon,
   VideoIcon
 } from 'lucide-react';
-import { User, ScheduleItem } from '../types';
+import { User, AppointmentType } from '../types';
 import { useData } from '../lib/store';
 import { computeFlags } from '../lib/clinical';
-import { DAYS, timeAgo, upcomingVisits, weekday } from '../lib/format';
+import { addDays, clockTime, dayKey, endsAt, timeAgo, upcomingVisits, whenLabel } from '../lib/format';
 import { Avatar, EmptyState, SeverityBadge } from '../components/ui';
 
 // Checked for colour-blind separation on both the light and dark surface; always shown with the type's name
-const TYPE_DOT: Record<ScheduleItem['type'], string> = {
+const TYPE_DOT: Record<AppointmentType, string> = {
   Consultation: 'bg-[#2563eb] dark:bg-[#3b82f6]',
   'Follow-up': 'bg-[#059669]',
   'Lab Review': 'bg-[#7c3aed] dark:bg-[#8b5cf6]',
@@ -33,17 +33,20 @@ const greeting = () => {
 };
 
 export function DashboardPage({ user }: { user: User }) {
-  const { patients, charts, schedule, activities } = useData();
+  const { patients, charts, appointments, activities } = useData();
   const flags = useMemo(() => computeFlags(patients, charts), [patients, charts]);
   const active = patients.filter((p) => p.status !== 'Archived');
-  const visits = upcomingVisits(schedule.filter((s) => active.some((p) => p.id === s.patientId)));
+  const visits = upcomingVisits(appointments.filter((s) => active.some((p) => p.id === s.patientId)));
   const next = visits[0];
-  const today = weekday();
+  const today = dayKey(new Date());
+  const week = Array.from({ length: 7 }, (_, i) => addDays(new Date(), i));
+  const booked = appointments.filter((a) => a.status !== 'Cancelled');
+  const nameOf = (id: string) => patients.find((p) => p.id === id)?.name ?? id;
 
   const stats = [
     { label: 'Total patients', value: patients.length, icon: UsersIcon, tone: 'bg-blue-50 text-blue-600', to: '/patients' },
     { label: 'Charts saved', value: charts.length, icon: FileTextIcon, tone: 'bg-emerald-50 text-emerald-600', to: '/patients' },
-    { label: 'Visits today', value: schedule.filter((s) => s.dayOfWeek === today).length, icon: CalendarIcon, tone: 'bg-purple-50 text-purple-600', to: '/consultations' },
+    { label: 'Visits today', value: booked.filter((a) => dayKey(new Date(a.startsAt)) === today).length, icon: CalendarIcon, tone: 'bg-purple-50 text-purple-600', to: '/consultations' },
     { label: 'Patients flagged', value: flags.length, icon: FlagIcon, tone: 'bg-amber-50 text-amber-600', to: '/flagged' }
   ];
 
@@ -82,9 +85,9 @@ export function DashboardPage({ user }: { user: User }) {
         {next && (
           <div className="rounded-2xl bg-glass/10 p-4">
             <p className="text-xs uppercase tracking-wider text-white/75">Next visit</p>
-            <p className="mt-2 text-lg font-semibold">{next.patientName}</p>
+            <p className="mt-2 text-lg font-semibold">{nameOf(next.patientId)}</p>
             <p className="text-sm text-white/75">
-              {next.when}, {next.startTime} to {next.endTime} · {next.type}
+              {whenLabel(next.startsAt)}, {clockTime(next.startsAt)} to {clockTime(endsAt(next))} · {next.type}
             </p>
             <div className="mt-3 flex gap-4 text-sm font-medium">
               <Link to={`/consultations/${next.patientId}`} className="flex items-center gap-1 text-teal-300">
@@ -97,6 +100,19 @@ export function DashboardPage({ user }: { user: User }) {
           </div>
         )}
       </motion.section>
+
+      {!patients.length && (
+        <div className="card flex flex-wrap items-center justify-between gap-3 p-5">
+          <p className="text-sm text-slate-700">
+            <b className="block text-slate-900">No patients yet</b>
+            Register your first patient, or ask an administrator to assign one to you.
+          </p>
+          <Link to="/patients" className="btn btn-primary">
+            <UsersIcon className="h-4 w-4" />
+            Go to patients
+          </Link>
+        </div>
+      )}
 
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
         {stats.map((s) => (
@@ -168,10 +184,10 @@ export function DashboardPage({ user }: { user: User }) {
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 px-5 py-4">
           <h2 className="flex items-center gap-2 font-semibold text-slate-900">
             <CalendarIcon className="h-5 w-5 text-blue-600" />
-            Weekly schedule
+            Next 7 days
           </h2>
           <div className="flex flex-wrap gap-3 text-xs text-slate-500">
-            {(Object.keys(TYPE_DOT) as ScheduleItem['type'][]).map((type) => (
+            {(Object.keys(TYPE_DOT) as AppointmentType[]).map((type) => (
               <span key={type} className="flex items-center gap-1.5">
                 <span className={`h-2.5 w-2.5 rounded-full ${TYPE_DOT[type]}`} />
                 {type}
@@ -180,24 +196,25 @@ export function DashboardPage({ user }: { user: User }) {
           </div>
         </div>
         <div className="grid divide-y divide-slate-200 lg:grid-cols-7 lg:divide-x lg:divide-y-0">
-          {DAYS.map((day, i) => {
-            const items = schedule
-              .filter((s) => s.dayOfWeek === i + 1)
-              .sort((a, b) => a.startTime.localeCompare(b.startTime));
+          {week.map((date) => {
+            const key = dayKey(date);
+            const items = booked
+              .filter((s) => dayKey(new Date(s.startsAt)) === key)
+              .sort((a, b) => a.startsAt.localeCompare(b.startsAt));
             return (
-              <div key={day} className={`min-w-0 p-3 lg:min-h-[10rem] ${i + 1 === today ? 'bg-blue-50' : ''}`}>
-                <p className={`mb-2 text-sm font-semibold ${i + 1 === today ? 'text-blue-600' : 'text-slate-700'}`}>
-                  {day}
-                  {i + 1 === today && ' · Today'}
+              <div key={key} className={`min-w-0 p-3 lg:min-h-[10rem] ${key === today ? 'bg-blue-50' : ''}`}>
+                <p className={`mb-2 text-sm font-semibold ${key === today ? 'text-blue-600' : 'text-slate-700'}`}>
+                  {date.toLocaleDateString(undefined, { weekday: 'short', day: 'numeric' })}
+                  {key === today && ' · Today'}
                 </p>
                 {items.map((s) => (
                   <Link
                     key={s.id}
                     to={`/patients/${s.patientId}`}
                     className="mb-2 block rounded-lg border border-slate-200 bg-white p-2 text-xs hover:shadow-md">
-                    <span className="block truncate font-semibold text-slate-900">{s.patientName}</span>
+                    <span className="block truncate font-semibold text-slate-900">{nameOf(s.patientId)}</span>
                     <span className="block text-slate-500">
-                      {s.startTime} - {s.endTime}
+                      {clockTime(s.startsAt)} - {clockTime(endsAt(s))}
                     </span>
                     <span className="mt-1 flex items-center gap-1.5 text-slate-700">
                       <span className={`h-2 w-2 shrink-0 rounded-full ${TYPE_DOT[s.type]}`} />

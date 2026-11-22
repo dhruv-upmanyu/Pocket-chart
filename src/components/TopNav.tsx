@@ -5,6 +5,8 @@ import {
   BellIcon,
   CheckIcon,
   ChevronDownIcon,
+  CloudOffIcon,
+  CloudUploadIcon,
   LogOutIcon,
   MenuIcon,
   MoonIcon,
@@ -14,7 +16,6 @@ import {
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { User } from '../types';
-import { mockDoctors } from '../data/mockData';
 import { useData } from '../lib/store';
 import { markNotificationsRead } from '../lib/actions';
 import { setTheme, useTheme } from '../lib/theme';
@@ -36,7 +37,7 @@ const dropdown = {
 
 export function TopNav({ user, onLogout, onMenu }: TopNavProps) {
   const navigate = useNavigate();
-  const { patients, notifications } = useData();
+  const { patients, notifications, saveState } = useData();
   const { dark } = useTheme();
   const [open, setOpen] = useState<'notifications' | 'profile' | 'search' | null>(null);
   const [query, setQuery] = useState('');
@@ -52,7 +53,7 @@ export function TopNav({ user, onLogout, onMenu }: TopNavProps) {
 
   const toggle = (name: 'notifications' | 'profile') => setOpen((o) => (o === name ? null : name));
   const unread = notifications.filter((n) => !n.isRead).length;
-  const details = user.role === 'Doctor' ? mockDoctors.find((d) => d.name === user.name) : undefined;
+  const details = user.role === 'Doctor' ? user : undefined;
   const q = query.trim().toLowerCase();
   const matches = q ? patients.filter((p) => `${p.name} ${p.id}`.toLowerCase().includes(q)).slice(0, 6) : [];
 
@@ -108,6 +109,17 @@ export function TopNav({ user, onLogout, onMenu }: TopNavProps) {
       </form>
 
       <div className="ml-auto flex items-center gap-1 sm:gap-2">
+        {saveState !== 'idle' && (
+          <span
+            data-testid="save-state"
+            data-state={saveState}
+            role="status"
+            title={saveState === 'error' ? 'Not saved yet, retrying' : saveState === 'saving' ? 'Saving draft' : 'Draft saved'}
+            className={`flex items-center gap-1 text-xs ${saveState === 'error' ? 'text-red-600' : 'text-slate-500'}`}>
+            {saveState === 'error' ? <CloudOffIcon className="h-4 w-4" /> : saveState === 'saving' ? <CloudUploadIcon className="h-4 w-4" /> : <CheckIcon className="h-4 w-4" />}
+            <span className="hidden xl:inline">{saveState === 'error' ? 'Not saved' : saveState === 'saving' ? 'Saving' : 'Saved'}</span>
+          </span>
+        )}
         <button
           onClick={() => setTheme(dark ? 'light' : 'dark')}
           className="icon-btn"
@@ -141,7 +153,7 @@ export function TopNav({ user, onLogout, onMenu }: TopNavProps) {
                   {notifications.map((n) => (
                     <Link
                       key={n.id}
-                      to={n.patientId ? `/patients/${n.patientId}` : '/dashboard'}
+                      to={n.type === 'account' ? '/admin' : n.patientId ? `/patients/${n.patientId}` : '/dashboard'}
                       onClick={() => {
                         markNotificationsRead(n.id);
                         setOpen(null);
@@ -189,8 +201,8 @@ export function TopNav({ user, onLogout, onMenu }: TopNavProps) {
                     {[
                       ['Department', details.department],
                       ['Specialization', details.specialty],
-                      ['Experience', `${details.yearsOfExperience} Years`]
-                    ].map(([label, value]) => (
+                      ['Experience', details.yearsOfExperience === undefined ? '' : `${details.yearsOfExperience} Years`]
+                    ].filter(([, value]) => value).map(([label, value]) => (
                       <div key={label} className="flex justify-between gap-3">
                         <dt className="text-slate-500">{label}</dt>
                         <dd className="text-right font-medium text-slate-900">{value}</dd>
