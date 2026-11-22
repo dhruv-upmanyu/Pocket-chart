@@ -6,6 +6,9 @@ import { loadConfig, ROOT } from './config.ts';
 
 const port = Number(process.env.PORT) || 5173;
 
+// Patterns are anchored to the project, whose own path may contain ".local", spaces or brackets
+const root = ROOT.replace(/\\/g, '/').replace(/[()[\]{}*?!+@|^$]/g, '\\$&');
+
 async function main() {
   const server = createServer();
   // Take the port first: a second copy must fail before it touches the database files
@@ -21,9 +24,9 @@ async function main() {
     server: {
       middlewareMode: true,
       hmr: { server },
-      watch: { ignored: ['**/.data/**', '**/*.local/**', '**/server/**'] },
+      watch: { ignored: [`${root}/.data/**`, `${root}/*.local/**`, `${root}/server/**`] },
       // Vite serves project files: never the database, secrets or backups
-      fs: { deny: ['.env', '.env.*', '*.{crt,pem}', '**/.git/**', '**/.data/**', '*.local', '**/*.local/**'] }
+      fs: { deny: ['.env', '.env.*', '*.{crt,pem}', '*.local', '**/.git/**', `${root}/.data/**`, `${root}/*.local/**`] }
     }
   });
   server.on('request', (req, res) => {
