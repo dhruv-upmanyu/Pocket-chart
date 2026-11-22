@@ -1,358 +1,216 @@
-import { useEffect, useState } from 'react';
+import { useMemo } from 'react';
+import { Link } from 'react-router-dom';
 import { motion } from 'framer-motion';
-import { Link, useNavigate } from 'react-router-dom';
 import {
-  UsersIcon,
-  FileTextIcon,
-  AlertCircleIcon,
-  ArrowUpRightIcon,
-  ArrowDownRightIcon,
+  ArrowRightIcon,
   CalendarIcon,
-  MegaphoneIcon } from
-'lucide-react';
-import { User } from '../types';
-import { mockSchedule, mockAnnouncements } from '../data/mockData';
-import { toast } from 'sonner';
-interface DashboardPageProps {
-  user: User;
-}
-export function DashboardPage({ user }: DashboardPageProps) {
-  const navigate = useNavigate();
-  const [showAllAnnouncements, setShowAllAnnouncements] = useState(false);
-  useEffect(() => {
-    // Find next appointment for reminder
-    const today = 1; // Mocking Monday
-    const upcomingApt = mockSchedule.find((s) => s.dayOfWeek === today);
-    if (upcomingApt) {
-      toast('Upcoming Appointment', {
-        description: `${upcomingApt.patientName} - ${upcomingApt.type} at ${upcomingApt.startTime}`,
-        action: {
-          label: 'View Profile',
-          onClick: () => navigate(`/patients/${upcomingApt.patientId}`)
-        },
-        duration: 8000
-      });
-    }
-  }, [navigate]);
+  CheckCircle2Icon,
+  EarIcon,
+  FileTextIcon,
+  FlagIcon,
+  MegaphoneIcon,
+  MicIcon,
+  UsersIcon,
+  VideoIcon
+} from 'lucide-react';
+import { User, ScheduleItem } from '../types';
+import { useData } from '../lib/store';
+import { computeFlags } from '../lib/clinical';
+import { DAYS, timeAgo, upcomingVisits, weekday } from '../lib/format';
+import { Avatar, EmptyState, SeverityBadge } from '../components/ui';
+
+// Checked for colour-blind separation on both the light and dark surface; always shown with the type's name
+const TYPE_DOT: Record<ScheduleItem['type'], string> = {
+  Consultation: 'bg-[#2563eb] dark:bg-[#3b82f6]',
+  'Follow-up': 'bg-[#059669]',
+  'Lab Review': 'bg-[#7c3aed] dark:bg-[#8b5cf6]',
+  Procedure: 'bg-[#d97706]'
+};
+
+const greeting = () => {
+  const h = new Date().getHours();
+  return h < 12 ? 'Good morning' : h < 17 ? 'Good afternoon' : 'Good evening';
+};
+
+export function DashboardPage({ user }: { user: User }) {
+  const { patients, charts, schedule, activities } = useData();
+  const flags = useMemo(() => computeFlags(patients, charts), [patients, charts]);
+  const active = patients.filter((p) => p.status !== 'Archived');
+  const visits = upcomingVisits(schedule.filter((s) => active.some((p) => p.id === s.patientId)));
+  const next = visits[0];
+  const today = weekday();
+
   const stats = [
-  {
-    label: 'Total Patients',
-    value: '1,248',
-    trend: '+12%',
-    isPositive: true,
-    icon: UsersIcon,
-    color: 'text-blue-600',
-    bg: 'bg-blue-50',
-    link: '/patients'
-  },
-  {
-    label: 'Active Charts',
-    value: '342',
-    trend: '+5%',
-    isPositive: true,
-    icon: FileTextIcon,
-    color: 'text-emerald-600',
-    bg: 'bg-emerald-50',
-    link: '/patients?status=Active'
-  },
-  {
-    label: 'Pending Reviews',
-    value: '28',
-    trend: '-2%',
-    isPositive: true,
-    icon: AlertCircleIcon,
-    color: 'text-amber-600',
-    bg: 'bg-amber-50',
-    link: '/flagged'
-  }];
+    { label: 'Total patients', value: patients.length, icon: UsersIcon, tone: 'bg-blue-50 text-blue-600', to: '/patients' },
+    { label: 'Charts saved', value: charts.length, icon: FileTextIcon, tone: 'bg-emerald-50 text-emerald-600', to: '/patients' },
+    { label: 'Visits today', value: schedule.filter((s) => s.dayOfWeek === today).length, icon: CalendarIcon, tone: 'bg-purple-50 text-purple-600', to: '/consultations' },
+    { label: 'Patients flagged', value: flags.length, icon: FlagIcon, tone: 'bg-amber-50 text-amber-600', to: '/flagged' }
+  ];
 
-  const containerVariants = {
-    hidden: {
-      opacity: 0
-    },
-    show: {
-      opacity: 1,
-      transition: {
-        staggerChildren: 0.1
-      }
-    }
-  };
-  const itemVariants = {
-    hidden: {
-      opacity: 0,
-      y: 20
-    },
-    show: {
-      opacity: 1,
-      y: 0,
-      transition: {
-        type: 'spring',
-        stiffness: 300,
-        damping: 24
-      }
-    }
-  };
-  const daysOfWeek = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
-  const timeSlots = [
-  '08:00',
-  '09:00',
-  '10:00',
-  '11:00',
-  '12:00',
-  '13:00',
-  '14:00',
-  '15:00',
-  '16:00',
-  '17:00'];
-
-  const getTypeColor = (type: string) => {
-    switch (type) {
-      case 'Consultation':
-        return 'bg-blue-100 border-blue-200 text-blue-700 hover:bg-blue-200';
-      case 'Follow-up':
-        return 'bg-emerald-100 border-emerald-200 text-emerald-700 hover:bg-emerald-200';
-      case 'Lab Review':
-        return 'bg-purple-100 border-purple-200 text-purple-700 hover:bg-purple-200';
-      case 'Procedure':
-        return 'bg-amber-100 border-amber-200 text-amber-700 hover:bg-amber-200';
-      default:
-        return 'bg-slate-100 border-slate-200 text-slate-700 hover:bg-slate-200';
-    }
-  };
-  const getAnnouncementColor = (type: string) => {
-    switch (type) {
-      case 'patient':
-        return 'bg-blue-500';
-      case 'system':
-        return 'bg-amber-500';
-      case 'ai':
-        return 'bg-emerald-500';
-      default:
-        return 'bg-slate-500';
-    }
-  };
-  const formatTimeAgo = (dateString: string) => {
-    const date = new Date(dateString);
-    const now = new Date();
-    const diffInMinutes = Math.floor((now.getTime() - date.getTime()) / 60000);
-    if (diffInMinutes < 60) return `${diffInMinutes}m ago`;
-    if (diffInMinutes < 1440) return `${Math.floor(diffInMinutes / 60)}h ago`;
-    return `${Math.floor(diffInMinutes / 1440)}d ago`;
-  };
-  const currentDay = 1; // Mocking Monday as current day
-  const displayedAnnouncements = showAllAnnouncements ?
-  mockAnnouncements :
-  mockAnnouncements.slice(0, 3);
   return (
-    <div className="space-y-8">
-      {/* Header */}
-      <div>
-        <h1 className="text-2xl font-bold text-slate-900">
-          Welcome back, {user.name}
-        </h1>
-        <p className="text-slate-500 mt-1">
-          Here's what's happening with your patients today.
-        </p>
+    <div className="space-y-5">
+      <motion.section
+        initial={{ opacity: 0, y: 12 }}
+        animate={{ opacity: 1, y: 0 }}
+        className="brand-panel grid gap-6 rounded-3xl p-6 text-white sm:p-8 lg:grid-cols-[minmax(0,1fr)_22rem] lg:items-center">
+        <div>
+          <p className="text-sm text-teal-300">
+            {new Date().toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long' })}
+          </p>
+          <h1 className="mt-1 text-2xl font-bold sm:text-3xl">
+            {greeting()}, {user.name}
+          </h1>
+          <p className="mt-2 max-w-lg text-white/75">
+            Talk to your patient. MedScribe listens, understands English, Hindi and Hinglish, and fills the chart for you.
+          </p>
+          <div className="mt-5 flex flex-wrap gap-2">
+            <Link to="/consultations" className="btn btn-primary">
+              <VideoIcon className="h-4 w-4" />
+              Start video consultation
+            </Link>
+            <Link to={next ? `/patients/${next.patientId}?tab=new_chart` : '/patients'} className="btn bg-glass/15 text-white hover:bg-glass/25">
+              <MicIcon className="h-4 w-4" />
+              Chart by voice
+            </Link>
+            <Link to="/voice-test" className="btn bg-glass/15 text-white hover:bg-glass/25">
+              <EarIcon className="h-4 w-4" />
+              Test understanding
+            </Link>
+          </div>
+        </div>
+
+        {next && (
+          <div className="rounded-2xl bg-glass/10 p-4">
+            <p className="text-xs uppercase tracking-wider text-white/75">Next visit</p>
+            <p className="mt-2 text-lg font-semibold">{next.patientName}</p>
+            <p className="text-sm text-white/75">
+              {next.when}, {next.startTime} to {next.endTime} · {next.type}
+            </p>
+            <div className="mt-3 flex gap-4 text-sm font-medium">
+              <Link to={`/consultations/${next.patientId}`} className="flex items-center gap-1 text-teal-300">
+                Join by video <ArrowRightIcon className="h-4 w-4" />
+              </Link>
+              <Link to={`/patients/${next.patientId}`} className="text-white/75 hover:text-white">
+                Open chart
+              </Link>
+            </div>
+          </div>
+        )}
+      </motion.section>
+
+      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+        {stats.map((s) => (
+          <Link key={s.label} to={s.to} className="card p-4 transition-shadow hover:shadow-md sm:p-5">
+            <span className={`flex h-10 w-10 items-center justify-center rounded-xl ${s.tone}`}>
+              <s.icon className="h-5 w-5" />
+            </span>
+            <p className="mt-3 text-3xl font-semibold text-slate-900">{s.value}</p>
+            <p className="text-sm text-slate-500">{s.label}</p>
+          </Link>
+        ))}
       </div>
 
-      {/* Stats Grid */}
-      <motion.div
-        variants={containerVariants}
-        initial="hidden"
-        animate="show"
-        className="grid grid-cols-1 md:grid-cols-3 gap-6">
-
-        {stats.map((stat) =>
-        <Link key={stat.label} to={stat.link}>
-            <motion.div
-            variants={itemVariants}
-            className="bg-white rounded-xl p-6 shadow-sm border border-slate-200 cursor-pointer hover:shadow-md transition-all">
-
-              <div className="flex items-center justify-between mb-4">
-                <div
-                className={`h-12 w-12 rounded-lg ${stat.bg} ${stat.color} flex items-center justify-center`}>
-
-                  <stat.icon className="h-6 w-6" />
-                </div>
-                <div
-                className={`flex items-center gap-1 text-sm font-medium ${stat.isPositive ? 'text-emerald-600' : 'text-red-600'}`}>
-
-                  {stat.trend}
-                  {stat.isPositive ?
-                <ArrowUpRightIcon className="h-4 w-4" /> :
-
-                <ArrowDownRightIcon className="h-4 w-4" />
-                }
-                </div>
-              </div>
-              <h3 className="text-3xl font-bold text-slate-900 mb-1">
-                {stat.value}
-              </h3>
-              <p className="text-sm text-slate-500 font-medium">{stat.label}</p>
-            </motion.div>
-          </Link>
-        )}
-      </motion.div>
-
-      {/* Announcements Block */}
-      <motion.div
-        initial={{
-          opacity: 0,
-          y: 20
-        }}
-        animate={{
-          opacity: 1,
-          y: 0
-        }}
-        transition={{
-          delay: 0.3
-        }}
-        className="bg-white rounded-xl shadow-sm border border-slate-200 overflow-hidden">
-
-        <div className="px-6 py-5 border-b border-slate-200 flex items-center gap-2 bg-slate-50/50">
-          <MegaphoneIcon className="h-5 w-5 text-blue-600" />
-          <h2 className="text-lg font-semibold text-slate-900">
-            Recent Updates
+      <div className="grid gap-5 lg:grid-cols-2">
+        <section className="card overflow-hidden">
+          <h2 className="flex items-center justify-between border-b border-slate-200 px-5 py-4 font-semibold text-slate-900">
+            Needs attention
+            <Link to="/flagged" className="text-sm font-medium text-blue-600">
+              View all
+            </Link>
           </h2>
-        </div>
-        <div className="divide-y divide-slate-100">
-          {displayedAnnouncements.map((announcement) =>
-          <div
-            key={announcement.id}
-            className="px-6 py-4 flex items-center gap-4 hover:bg-slate-50 transition-colors">
+          <ul className="divide-y divide-slate-100">
+            {flags.slice(0, 5).map((f) => {
+              const top = f.metrics[0];
+              return (
+                <li key={f.id}>
+                  <Link
+                    to={`/patients/${f.patientId}?field=${top.chartField}`}
+                    className="flex items-center gap-3 px-5 py-3 hover:bg-slate-50">
+                    <Avatar name={f.patientName} size="h-9 w-9 text-xs" />
+                    <span className="min-w-0 flex-1">
+                      <span className="block text-sm font-medium text-slate-900">{f.patientName}</span>
+                      <span className="block truncate text-xs text-slate-500">
+                        {top.label}: {top.currentValue} {top.unit}
+                      </span>
+                    </span>
+                    <SeverityBadge severity={top.severity} />
+                  </Link>
+                </li>
+              );
+            })}
+          </ul>
+          {!flags.length && <EmptyState icon={CheckCircle2Icon} title="All values look fine" />}
+        </section>
 
-              <div
-              className={`h-2.5 w-2.5 rounded-full flex-shrink-0 ${getAnnouncementColor(announcement.type)}`}>
-            </div>
-              <div className="flex-1">
-                <p className="text-sm text-slate-900 font-medium">
-                  {announcement.message}
-                </p>
-              </div>
-              <div className="text-xs text-slate-500 whitespace-nowrap">
-                {formatTimeAgo(announcement.timestamp)}
-              </div>
-            </div>
-          )}
-        </div>
-        <button
-          onClick={() => setShowAllAnnouncements(!showAllAnnouncements)}
-          className="w-full py-3 border-t border-slate-100 text-sm text-blue-600 font-medium hover:bg-slate-50 transition-colors">
+        <section className="card overflow-hidden">
+          <h2 className="flex items-center justify-between border-b border-slate-200 px-5 py-4 font-semibold text-slate-900">
+            Recent updates
+            <Link to="/activity" className="text-sm font-medium text-blue-600">
+              View all
+            </Link>
+          </h2>
+          <ul className="divide-y divide-slate-100">
+            {[...activities]
+              .sort((a, b) => b.timestamp.localeCompare(a.timestamp))
+              .slice(0, 5)
+              .map((a) => (
+                <li key={a.id} className="flex items-start gap-3 px-5 py-3">
+                  <MegaphoneIcon className="mt-0.5 h-4 w-4 shrink-0 text-blue-600" />
+                  <span className="min-w-0 flex-1 text-sm text-slate-900">{a.description}</span>
+                  <span className="whitespace-nowrap text-xs text-slate-500">{timeAgo(a.timestamp)}</span>
+                </li>
+              ))}
+          </ul>
+        </section>
+      </div>
 
-          {showAllAnnouncements ? 'View Less' : 'View More'}
-        </button>
-      </motion.div>
-
-      {/* Weekly Schedule */}
-      <motion.div
-        initial={{
-          opacity: 0,
-          y: 20
-        }}
-        animate={{
-          opacity: 1,
-          y: 0
-        }}
-        transition={{
-          delay: 0.4
-        }}
-        className="bg-white rounded-xl shadow-sm border border-slate-200 overflow-hidden">
-
-        <div className="px-6 py-5 border-b border-slate-200 flex items-center justify-between bg-slate-50/50">
-          <div className="flex items-center gap-2">
+      <section className="card overflow-hidden">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 px-5 py-4">
+          <h2 className="flex items-center gap-2 font-semibold text-slate-900">
             <CalendarIcon className="h-5 w-5 text-blue-600" />
-            <h2 className="text-lg font-semibold text-slate-900">
-              Weekly Schedule
-            </h2>
-          </div>
-          <div className="flex items-center gap-4 text-xs font-medium text-slate-500">
-            <div className="flex items-center gap-1.5">
-              <div className="w-3 h-3 rounded-full bg-blue-400"></div>
-              Consultation
-            </div>
-            <div className="flex items-center gap-1.5">
-              <div className="w-3 h-3 rounded-full bg-emerald-400"></div>
-              Follow-up
-            </div>
-            <div className="flex items-center gap-1.5">
-              <div className="w-3 h-3 rounded-full bg-purple-400"></div>Lab
-              Review
-            </div>
-            <div className="flex items-center gap-1.5">
-              <div className="w-3 h-3 rounded-full bg-amber-400"></div>Procedure
-            </div>
+            Weekly schedule
+          </h2>
+          <div className="flex flex-wrap gap-3 text-xs text-slate-500">
+            {(Object.keys(TYPE_DOT) as ScheduleItem['type'][]).map((type) => (
+              <span key={type} className="flex items-center gap-1.5">
+                <span className={`h-2.5 w-2.5 rounded-full ${TYPE_DOT[type]}`} />
+                {type}
+              </span>
+            ))}
           </div>
         </div>
-
-        <div className="overflow-x-auto">
-          <div className="min-w-[800px]">
-            {/* Grid Header */}
-            <div className="grid grid-cols-8 border-b border-slate-200 bg-slate-50">
-              <div className="p-4 text-center text-xs font-semibold text-slate-500 uppercase tracking-wider border-r border-slate-200">
-                Time
-              </div>
-              {daysOfWeek.map((day, index) =>
-              <div
-                key={day}
-                className={`p-4 text-center text-sm font-semibold border-r border-slate-200 last:border-r-0 ${index + 1 === currentDay ? 'text-blue-600 bg-blue-50/50' : 'text-slate-700'}`}>
-
+        <div className="grid divide-y divide-slate-200 lg:grid-cols-7 lg:divide-x lg:divide-y-0">
+          {DAYS.map((day, i) => {
+            const items = schedule
+              .filter((s) => s.dayOfWeek === i + 1)
+              .sort((a, b) => a.startTime.localeCompare(b.startTime));
+            return (
+              <div key={day} className={`min-w-0 p-3 lg:min-h-[10rem] ${i + 1 === today ? 'bg-blue-50' : ''}`}>
+                <p className={`mb-2 text-sm font-semibold ${i + 1 === today ? 'text-blue-600' : 'text-slate-700'}`}>
                   {day}
-                </div>
-              )}
-            </div>
-
-            {/* Grid Body */}
-            <div className="relative">
-              {timeSlots.map((time) =>
-              <div
-                key={time}
-                className="grid grid-cols-8 border-b border-slate-100 last:border-b-0">
-
-                  <div className="p-3 text-center text-xs font-medium text-slate-400 border-r border-slate-200 bg-slate-50/30">
-                    {time}
-                  </div>
-                  {daysOfWeek.map((_, dayIndex) => {
-                  const dayNum = dayIndex + 1;
-                  const appointments = mockSchedule.filter(
-                    (s) =>
-                    s.dayOfWeek === dayNum &&
-                    s.startTime.startsWith(time.split(':')[0])
-                  );
-                  return (
-                    <div
-                      key={`${dayNum}-${time}`}
-                      className={`p-1 border-r border-slate-100 last:border-r-0 min-h-[80px] ${dayNum === currentDay ? 'bg-blue-50/10' : ''}`}>
-
-                        {appointments.map((apt) =>
-                      <Link
-                        key={apt.id}
-                        to={`/patients/${apt.patientId}`}
-                        className="block">
-
-                            <div
-                          className={`p-2 mb-1 rounded border text-xs cursor-pointer transition-colors ${getTypeColor(apt.type)}`}>
-
-                              <div className="font-semibold truncate">
-                                {apt.patientName}
-                              </div>
-                              <div className="opacity-80 mt-0.5">
-                                {apt.startTime} - {apt.endTime}
-                              </div>
-                              <div className="opacity-80 truncate">
-                                {apt.type}
-                              </div>
-                            </div>
-                          </Link>
-                      )}
-                      </div>);
-
-                })}
-                </div>
-              )}
-            </div>
-          </div>
+                  {i + 1 === today && ' · Today'}
+                </p>
+                {items.map((s) => (
+                  <Link
+                    key={s.id}
+                    to={`/patients/${s.patientId}`}
+                    className="mb-2 block rounded-lg border border-slate-200 bg-white p-2 text-xs hover:shadow-md">
+                    <span className="block truncate font-semibold text-slate-900">{s.patientName}</span>
+                    <span className="block text-slate-500">
+                      {s.startTime} - {s.endTime}
+                    </span>
+                    <span className="mt-1 flex items-center gap-1.5 text-slate-700">
+                      <span className={`h-2 w-2 shrink-0 rounded-full ${TYPE_DOT[s.type]}`} />
+                      <span className="truncate">{s.type}</span>
+                    </span>
+                  </Link>
+                ))}
+                {!items.length && <p className="text-xs text-slate-500">Free</p>}
+              </div>
+            );
+          })}
         </div>
-      </motion.div>
-    </div>);
-
+      </section>
+    </div>
+  );
 }

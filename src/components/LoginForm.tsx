@@ -4,7 +4,7 @@ import {
   EyeIcon,
   EyeOffIcon,
   LockIcon,
-  ShieldCheckIcon } from
+  InfoIcon } from
 'lucide-react';
 import { Role } from '../types';
 interface LoginFormProps {
@@ -112,19 +112,8 @@ export function LoginForm({ onLogin }: LoginFormProps) {
         </div>
 
         <div className="flex items-center justify-between pt-2">
-          <label className="flex items-center gap-2 cursor-pointer">
-            <input
-              type="checkbox"
-              className="w-4 h-4 text-blue-600 rounded border-slate-300 focus:ring-blue-500" />
-
-            <span className="text-sm text-slate-600">Remember me</span>
-          </label>
-          <a
-            href="#"
-            className="text-sm font-medium text-blue-600 hover:text-blue-700">
-
-            Forgot password?
-          </a>
+          <span className="text-xs text-slate-500">Demo login: any email and password works.</span>
+          
         </div>
 
         <button
@@ -144,8 +133,8 @@ export function LoginForm({ onLogin }: LoginFormProps) {
       </form>
 
       <div className="mt-8 flex items-center justify-center gap-2 text-sm text-slate-500">
-        <ShieldCheckIcon className="h-4 w-4 text-emerald-500" />
-        <span>Secure HIPAA-compliant login</span>
+        <InfoIcon className="h-4 w-4 text-amber-600" />
+        <span>Prototype: do not enter real patient data</span>
       </div>
     </div>);
 

@@ -1,2 +1,10 @@
 # Auto detect text files and perform LF normalization
 * text=auto
+
+# Byte offsets matter in these: never convert line endings
+*.pdf binary
+*.png binary
+*.jpg binary
+
+# Must keep LF to run on macOS / Linux
+*.sh text eol=lf

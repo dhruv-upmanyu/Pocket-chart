@@ -1,129 +1,101 @@
+import { useMemo } from 'react';
 import { NavLink } from 'react-router-dom';
 import {
   ActivityIcon,
+  CrossIcon,
+  EarIcon,
+  FlagIcon,
   LayoutDashboardIcon,
   LogOutIcon,
   SettingsIcon,
   ShieldAlertIcon,
   UsersIcon,
-  CrossIcon,
-  FlagIcon } from
-'lucide-react';
+  VideoIcon,
+  type LucideIcon
+} from 'lucide-react';
+import { useData } from '../lib/store';
+import { computeFlags } from '../lib/clinical';
 import { User } from '../types';
+
 interface SidebarProps {
   user: User;
   onLogout: () => void;
+  open: boolean; // only matters on small screens
+  onClose: () => void;
 }
-export function Sidebar({ user, onLogout }: SidebarProps) {
-  const navItems = [
-  {
-    name: 'Dashboard',
-    path: '/dashboard',
-    icon: LayoutDashboardIcon
-  },
-  {
-    name: 'Patient Charts',
-    path: '/patients',
-    icon: UsersIcon
-  },
-  {
-    name: 'View Flagged',
-    path: '/flagged',
-    icon: FlagIcon
-  },
-  {
-    name: 'Activity Logs',
-    path: '/activity',
-    icon: ActivityIcon
-  }];
 
-  const adminItems = [
-  {
-    name: 'System Admin',
-    path: '/admin',
-    icon: ShieldAlertIcon
-  }];
+const linkClass = ({ isActive }: { isActive: boolean }) =>
+  `flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium transition-colors ${
+    isActive ? 'bg-blue-600 text-white' : 'text-ink-300 hover:bg-ink-800 hover:text-white'
+  }`;
 
-  const bottomItems = [
-  {
-    name: 'Settings',
-    path: '/settings',
-    icon: SettingsIcon
-  }];
+function Item({ to, icon: Icon, label, count }: { to: string; icon: LucideIcon; label: string; count?: number }) {
+  return (
+    <NavLink to={to} className={linkClass}>
+      <Icon className="h-5 w-5 shrink-0" />
+      <span className="flex-1">{label}</span>
+      {!!count && <span className="rounded-full bg-red-500 px-2 py-0.5 text-[11px] font-bold text-white">{count}</span>}
+    </NavLink>
+  );
+}
+
+const Heading = ({ children }: { children: React.ReactNode }) => (
+  <div className="mb-1 mt-5 px-3 text-[11px] font-semibold uppercase tracking-wider text-ink-400 first:mt-0">{children}</div>
+);
+
+export function Sidebar({ user, onLogout, open, onClose }: SidebarProps) {
+  const { patients, charts } = useData();
+  const critical = useMemo(
+    () => computeFlags(patients, charts).filter((f) => f.metrics[0].severity === 'critical').length,
+    [patients, charts]
+  );
 
   return (
-    <aside className="fixed inset-y-0 left-0 w-64 bg-white border-r border-slate-200 flex flex-col z-20">
-      {/* Logo Area */}
-      <div className="h-16 flex items-center px-6 border-b border-slate-200">
-        <div className="flex items-center gap-2 text-blue-600">
-          <CrossIcon className="h-6 w-6 fill-current" />
-          <span className="text-xl font-bold tracking-tight text-slate-900">
-            MedScribe AI
+    <>
+      {open && <div className="fixed inset-0 z-30 bg-ink-950/60 lg:hidden" onClick={onClose} />}
+      <aside
+        className={`fixed inset-y-0 left-0 z-40 flex w-64 flex-col border-r border-ink-800 bg-ink-900 transition-transform lg:visible lg:translate-x-0 ${
+          open ? 'visible translate-x-0' : 'invisible -translate-x-full'
+        }`}>
+        <div className="flex h-16 shrink-0 items-center gap-3 px-5">
+          <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-gradient-to-br from-blue-500 to-teal-400 text-white">
+            <CrossIcon className="h-5 w-5 fill-current" />
           </span>
+          <div className="leading-tight">
+            <p className="font-bold text-white">MedScribe AI</p>
+            <p className="text-xs text-ink-400">Pocket Chart</p>
+          </div>
         </div>
-      </div>
 
-      {/* Navigation */}
-      <div className="flex-1 overflow-y-auto py-6 px-3 flex flex-col gap-1">
-        <div className="text-xs font-semibold text-slate-400 uppercase tracking-wider mb-2 px-3">
-          Main Menu
-        </div>
-        {navItems.map((item) =>
-        <NavLink
-          key={item.name}
-          to={item.path}
-          className={({ isActive }) =>
-          `flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium transition-colors ${isActive ? 'bg-blue-50 text-blue-700' : 'text-slate-600 hover:bg-slate-50 hover:text-slate-900'}`
-          }>
+        <nav className="flex flex-1 flex-col gap-1 overflow-y-auto px-3 py-4">
+          <Heading>Care</Heading>
+          <Item to="/dashboard" icon={LayoutDashboardIcon} label="Dashboard" />
+          <Item to="/patients" icon={UsersIcon} label="Patient Charts" />
+          <Item to="/consultations" icon={VideoIcon} label="Video Consultation" />
+          <Item to="/flagged" icon={FlagIcon} label="View Flagged" count={critical} />
 
-            <item.icon className="h-5 w-5 flex-shrink-0" />
-            {item.name}
-          </NavLink>
-        )}
+          <Heading>Tools</Heading>
+          <Item to="/voice-test" icon={EarIcon} label="Voice Test" />
+          <Item to="/activity" icon={ActivityIcon} label="Activity Logs" />
 
-        {user.role === 'Administrator' &&
-        <>
-            <div className="text-xs font-semibold text-slate-400 uppercase tracking-wider mt-6 mb-2 px-3">
-              Administration
-            </div>
-            {adminItems.map((item) =>
-          <NavLink
-            key={item.name}
-            to={item.path}
-            className={({ isActive }) =>
-            `flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium transition-colors ${isActive ? 'bg-blue-50 text-blue-700' : 'text-slate-600 hover:bg-slate-50 hover:text-slate-900'}`
-            }>
-
-                <item.icon className="h-5 w-5 flex-shrink-0" />
-                {item.name}
-              </NavLink>
+          {user.role === 'Administrator' && (
+            <>
+              <Heading>Administration</Heading>
+              <Item to="/admin" icon={ShieldAlertIcon} label="System Admin" />
+            </>
           )}
-          </>
-        }
-      </div>
+        </nav>
 
-      {/* Bottom Actions */}
-      <div className="p-3 border-t border-slate-200 flex flex-col gap-1">
-        {bottomItems.map((item) =>
-        <NavLink
-          key={item.name}
-          to={item.path}
-          className={({ isActive }) =>
-          `flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium transition-colors ${isActive ? 'bg-blue-50 text-blue-700' : 'text-slate-600 hover:bg-slate-50 hover:text-slate-900'}`
-          }>
-
-            <item.icon className="h-5 w-5 flex-shrink-0" />
-            {item.name}
-          </NavLink>
-        )}
-        <button
-          onClick={onLogout}
-          className="flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium text-slate-600 hover:bg-red-50 hover:text-red-600 transition-colors w-full text-left">
-
-          <LogOutIcon className="h-5 w-5 flex-shrink-0" />
-          Logout
-        </button>
-      </div>
-    </aside>);
-
+        <div className="flex flex-col gap-1 border-t border-ink-800 p-3">
+          <Item to="/settings" icon={SettingsIcon} label="Settings" />
+          <button
+            onClick={onLogout}
+            className="flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left text-sm font-medium text-ink-300 transition-colors hover:bg-ink-800 hover:text-white">
+            <LogOutIcon className="h-5 w-5 shrink-0" />
+            Logout
+          </button>
+        </div>
+      </aside>
+    </>
+  );
 }

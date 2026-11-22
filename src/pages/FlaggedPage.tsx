@@ -1,156 +1,108 @@
-import { motion } from 'framer-motion';
-import { AlertTriangleIcon } from 'lucide-react';
-import { mockFlaggedItems } from '../data/mockData';
+import { useMemo } from 'react';
 import { Link } from 'react-router-dom';
-export function FlaggedPage() {
-  const getSeverityColor = (severity: string) => {
-    switch (severity) {
-      case 'critical':
-        return 'border-red-400';
-      case 'warning':
-        return 'border-amber-400';
-      default:
-        return 'border-blue-400';
-    }
+import { CheckCircle2Icon, CheckIcon } from 'lucide-react';
+import { toast } from 'sonner';
+import { useData } from '../lib/store';
+import { computeFlags } from '../lib/clinical';
+import { reviewValue } from '../lib/actions';
+import { AUTO_FILL_SCORE } from '../lib/extractFields';
+import { Avatar, EmptyState, PageHeader, SeverityBadge } from '../components/ui';
+import { scoreStyle } from '../lib/scoreStyle';
+import type { FlaggedMetric, User } from '../types';
+
+export function FlaggedPage({ user }: { user: User }) {
+  const { patients, charts } = useData();
+  const items = useMemo(() => computeFlags(patients, charts), [patients, charts]);
+
+  // Written into the chart itself, so the chart and this page always agree
+  const review = (patientId: string, metric: FlaggedMetric, value: string, message: string) => {
+    const key = metric.chartField;
+    if (!key || key === 'symptoms' || key === 'prescriptions') return;
+    reviewValue(patientId, user, key, value, metric.label);
+    toast.success(message);
   };
-  const getSeverityBg = (severity: string) => {
-    switch (severity) {
-      case 'critical':
-        return 'bg-red-500';
-      case 'warning':
-        return 'bg-amber-500';
-      default:
-        return 'bg-blue-500';
-    }
-  };
-  const getConfidenceBg = (score: number) => {
-    if (score >= 90) return 'bg-emerald-100 text-emerald-700';
-    if (score >= 70) return 'bg-amber-100 text-amber-700';
-    return 'bg-red-100 text-red-700';
-  };
+
   return (
-    <div className="space-y-8">
-      <div>
-        <h1 className="text-2xl font-bold text-slate-900">
-          Flagged Health Improvements
-        </h1>
-        <p className="text-slate-500 mt-1">
-          AI-detected areas where patients need health improvements.
-        </p>
-      </div>
+    <div className="space-y-6">
+      <PageHeader
+        title="Flagged Health Improvements"
+        subtitle="Out-of-range and uncertain values, worked out from each patient's current chart."
+      />
 
-      <div className="space-y-8">
-        {mockFlaggedItems.map((item, index) =>
-        <motion.div
-          key={item.id}
-          initial={{
-            opacity: 0,
-            y: 20
-          }}
-          animate={{
-            opacity: 1,
-            y: 0
-          }}
-          transition={{
-            delay: index * 0.1
-          }}
-          className="bg-white rounded-xl shadow-sm border border-slate-200 overflow-hidden">
-
-            <div className="px-6 py-4 border-b border-slate-200 bg-slate-50 flex items-center gap-4">
-              <div className="h-10 w-10 rounded-full bg-blue-100 text-blue-600 flex items-center justify-center font-bold">
-                {item.patientName.
-              split(' ').
-              map((n) => n[0]).
-              join('')}
-              </div>
-              <div>
-                <Link
-                to={`/patients/${item.patientId}`}
-                className="font-semibold text-slate-900 hover:text-blue-600 cursor-pointer transition-colors block">
-
-                  {item.patientName}
-                </Link>
-                <p className="text-xs text-slate-500">{item.patientId}</p>
-              </div>
+      {items.map((item) => (
+        <section key={item.id} className="card overflow-hidden">
+          <div className="flex items-center gap-3 border-b border-slate-200 px-5 py-4">
+            <Avatar name={item.patientName} />
+            <div>
+              <Link to={`/patients/${item.patientId}`} className="block font-semibold text-slate-900 hover:text-blue-600">
+                {item.patientName}
+              </Link>
+              <p className="text-xs text-slate-500">{item.patientId}</p>
             </div>
+          </div>
 
-            <div className="p-6">
-              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6 mb-6">
-                {item.metrics.map((metric, mIdx) =>
-              <div
-                key={mIdx}
-                className={`rounded-xl border p-5 relative ${getSeverityColor(metric.severity)}`}>
-
-                    {metric.severity !== 'moderate' &&
-                <div className="absolute top-4 right-4 text-amber-500">
-                        <AlertTriangleIcon className="h-5 w-5" />
-                      </div>
-                }
-
-                    <Link
-                  to={`/patients/${item.patientId}?field=${encodeURIComponent(metric.label)}`}
-                  className="text-xs font-semibold text-slate-500 uppercase tracking-wider mb-3 hover:text-blue-600 hover:underline cursor-pointer block w-fit">
-
-                      {metric.label}
-                    </Link>
-
-                    <div className="flex items-baseline gap-2 mb-4">
-                      <input
-                    type="text"
-                    readOnly
-                    value={metric.currentValue}
-                    className="w-20 p-2 bg-slate-50 border border-slate-200 rounded-lg text-lg font-semibold text-slate-900 focus:outline-none" />
-
-                      <span className="text-sm text-slate-500 font-medium">
-                        {metric.unit}
-                      </span>
+          <div className="space-y-4 p-5">
+            <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
+              {item.metrics.map((metric) => {
+                const unsure = metric.confidenceScore !== undefined && metric.confidenceScore < AUTO_FILL_SCORE;
+                const suggested = metric.suggestedCorrection;
+                return (
+                  <div key={metric.label} data-flag={metric.chartField} className="rounded-xl border border-slate-200 p-4">
+                    <div className="flex items-start justify-between gap-2">
+                      <Link
+                        to={`/patients/${item.patientId}?field=${metric.chartField}`}
+                        className="text-xs font-semibold uppercase tracking-wider text-slate-500 hover:text-blue-600 hover:underline">
+                        {metric.label}
+                      </Link>
+                      <SeverityBadge severity={metric.severity} />
                     </div>
-
-                    <div className="flex items-center justify-between mt-6">
-                      <div className="w-full bg-slate-100 rounded-full h-1.5 mr-4">
-                        <div
-                      className={`h-1.5 rounded-full ${getSeverityBg(metric.severity)}`}
-                      style={{
-                        width: `${metric.confidenceScore}%`
-                      }}>
-                    </div>
-                      </div>
-                      <span
-                    className={`text-xs font-bold px-2 py-0.5 rounded-full ${getConfidenceBg(metric.confidenceScore)}`}>
-
-                        {metric.confidenceScore}%
-                      </span>
-                    </div>
-
-                    {metric.suggestedCorrection &&
-                <div className="mt-4 p-3 bg-amber-50/50 rounded-lg flex items-center justify-between border border-amber-100/50">
-                        <div className="text-sm">
-                          <span className="text-slate-500">Suggested: </span>
-                          <span className="font-semibold text-slate-900">
-                            {metric.suggestedCorrection}
-                          </span>
-                        </div>
-                        <button className="text-sm font-medium text-blue-600 hover:text-blue-700">
-                          Accept
+                    <p className="mt-3 text-xl font-semibold text-slate-900">
+                      {metric.currentValue} <span className="text-sm font-normal text-slate-500">{metric.unit}</span>
+                    </p>
+                    <p className="mt-1 flex flex-wrap items-center gap-2 text-xs text-slate-500">
+                      {metric.targetValue && `Target ${metric.targetValue}`}
+                      {metric.confidenceScore !== undefined && (
+                        <span className={`rounded px-1.5 py-0.5 font-semibold ${scoreStyle(metric.confidenceScore)}`}>
+                          {metric.confidenceScore}% voice
+                        </span>
+                      )}
+                    </p>
+                    {unsure && (
+                      <div className="mt-3 flex flex-wrap items-center gap-2 rounded-lg bg-amber-50 p-2.5 text-xs">
+                        <span className="text-amber-700">{suggested ? `Suggested: ${suggested}` : 'May be mis-heard'}</span>
+                        {suggested && (
+                          <button
+                            onClick={() => review(item.patientId, metric, suggested, 'Suggestion saved to the chart')}
+                            className="flex items-center gap-1 font-semibold text-emerald-700">
+                            <CheckIcon className="h-3.5 w-3.5" />
+                            Accept
+                          </button>
+                        )}
+                        <button
+                          onClick={() => review(item.patientId, metric, metric.currentValue, 'Value confirmed')}
+                          className="font-semibold text-slate-700">
+                          Keep current
                         </button>
                       </div>
-                }
+                    )}
                   </div>
-              )}
-              </div>
-
-              <div className="bg-slate-50 rounded-xl border border-slate-200 p-5">
-                <h3 className="text-xs font-semibold text-slate-500 uppercase tracking-wider mb-2">
-                  Clinical Notes / Recommendations
-                </h3>
-                <p className="text-slate-700 text-sm leading-relaxed">
-                  {item.recommendation}
-                </p>
-              </div>
+                );
+              })}
             </div>
-          </motion.div>
-        )}
-      </div>
-    </div>);
+            <div className="rounded-xl bg-slate-50 p-4">
+              <h3 className="mb-1 text-xs font-semibold uppercase tracking-wider text-slate-500">Suggested next steps</h3>
+              <p className="text-sm leading-relaxed text-slate-700">{item.recommendation}</p>
+            </div>
+          </div>
+        </section>
+      ))}
 
+      {!items.length && (
+        <div className="card">
+          <EmptyState icon={CheckCircle2Icon} title="Nothing is flagged" />
+        </div>
+      )}
+      <p className="text-xs text-slate-500">Rule-based reminders for demonstration. Not medical advice.</p>
+    </div>
+  );
 }

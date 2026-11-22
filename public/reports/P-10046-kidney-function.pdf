@@ -1,0 +1,105 @@
+%PDF-1.4
+%‚„œ”
+1 0 obj
+<< /Type /Catalog /Pages 2 0 R >>
+endobj
+2 0 obj
+<< /Type /Pages /Kids [3 0 R] /Count 1 >>
+endobj
+3 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 5 0 R /F2 6 0 R >> >> /Contents 4 0 R >>
+endobj
+4 0 obj
+<< /Length 3921 >>
+stream
+0.93 0.95 0.99 rg 0 792 595 50 re f
+BT /F2 15 Tf 0.11 0.3 0.75 rg 50 818 Td (MedScribe General Hospital) Tj ET
+BT /F1 9 Tf 0.4 0.45 0.52 rg 50 802 Td (Department of Clinical Biochemistry  |  Laboratory Services) Tj ET
+BT /F2 10 Tf 0.75 0.1 0.1 rg 390 818 Td (SAMPLE REPORT) Tj ET
+BT /F1 8 Tf 0.4 0.45 0.52 rg 390 804 Td (For software testing only) Tj ET
+BT /F2 13 Tf 0.12 0.16 0.23 rg 50 760 Td (KIDNEY FUNCTION TEST) Tj ET
+BT /F1 9 Tf 0.4 0.45 0.52 rg 50 735 Td (Patient Name) Tj ET
+BT /F1 9.5 Tf 0.12 0.16 0.23 rg 130 735 Td (Chrisjen Avasarala) Tj ET
+BT /F1 9 Tf 0.4 0.45 0.52 rg 50 720 Td (Patient ID) Tj ET
+BT /F1 9.5 Tf 0.12 0.16 0.23 rg 130 720 Td (P-10046) Tj ET
+BT /F1 9 Tf 0.4 0.45 0.52 rg 50 705 Td (Age / Sex) Tj ET
+BT /F1 9.5 Tf 0.12 0.16 0.23 rg 130 705 Td (72 / Female) Tj ET
+BT /F1 9 Tf 0.4 0.45 0.52 rg 50 690 Td (Referred By) Tj ET
+BT /F1 9.5 Tf 0.12 0.16 0.23 rg 130 690 Td (Dr. Emily Rodriguez) Tj ET
+BT /F1 9 Tf 0.4 0.45 0.52 rg 320 735 Td (Report ID) Tj ET
+BT /F1 9.5 Tf 0.12 0.16 0.23 rg 400 735 Td (LAB-20231020-014) Tj ET
+BT /F1 9 Tf 0.4 0.45 0.52 rg 320 720 Td (Sample Type) Tj ET
+BT /F1 9.5 Tf 0.12 0.16 0.23 rg 400 720 Td (Serum and spot urine) Tj ET
+BT /F1 9 Tf 0.4 0.45 0.52 rg 320 705 Td (Collected On) Tj ET
+BT /F1 9.5 Tf 0.12 0.16 0.23 rg 400 705 Td (20/10/2023 08:00) Tj ET
+BT /F1 9 Tf 0.4 0.45 0.52 rg 320 690 Td (Reported On) Tj ET
+BT /F1 9.5 Tf 0.12 0.16 0.23 rg 400 690 Td (20/10/2023 16:30) Tj ET
+0.8 G 0.6 w 50 672 m 545 672 l S
+0.94 0.95 0.97 rg 50 645 495 18 re f
+BT /F2 8 Tf 0.4 0.45 0.52 rg 54 651 Td (TEST) Tj ET
+BT /F2 8 Tf 0.4 0.45 0.52 rg 239 651 Td (RESULT) Tj ET
+BT /F2 8 Tf 0.4 0.45 0.52 rg 304 651 Td (UNITS) Tj ET
+BT /F2 8 Tf 0.4 0.45 0.52 rg 389 651 Td (REFERENCE RANGE) Tj ET
+BT /F2 8 Tf 0.4 0.45 0.52 rg 514 651 Td (FLAG) Tj ET
+BT /F1 9.5 Tf 0.12 0.16 0.23 rg 54 628 Td (Urea Nitrogen \(BUN\)) Tj ET
+BT /F1 9.5 Tf 0.12 0.16 0.23 rg 239 628 Td (18) Tj ET
+BT /F1 9 Tf 0.12 0.16 0.23 rg 304 628 Td (mg/dL) Tj ET
+BT /F1 9 Tf 0.12 0.16 0.23 rg 389 628 Td (7-20) Tj ET
+0.9 G 0.4 w 50 622 m 545 622 l S
+BT /F1 9.5 Tf 0.12 0.16 0.23 rg 54 608 Td (Creatinine) Tj ET
+BT /F1 9.5 Tf 0.12 0.16 0.23 rg 239 608 Td (1.0) Tj ET
+BT /F1 9 Tf 0.12 0.16 0.23 rg 304 608 Td (mg/dL) Tj ET
+BT /F1 9 Tf 0.12 0.16 0.23 rg 389 608 Td (0.6-1.1) Tj ET
+0.9 G 0.4 w 50 602 m 545 602 l S
+BT /F1 9.5 Tf 0.12 0.16 0.23 rg 54 588 Td (eGFR) Tj ET
+BT /F1 9.5 Tf 0.12 0.16 0.23 rg 239 588 Td (68) Tj ET
+BT /F1 9 Tf 0.12 0.16 0.23 rg 304 588 Td (mL/min/1.73m≤) Tj ET
+BT /F1 9 Tf 0.12 0.16 0.23 rg 389 588 Td (>60) Tj ET
+0.9 G 0.4 w 50 582 m 545 582 l S
+BT /F1 9.5 Tf 0.12 0.16 0.23 rg 54 568 Td (Uric Acid) Tj ET
+BT /F1 9.5 Tf 0.12 0.16 0.23 rg 239 568 Td (5.1) Tj ET
+BT /F1 9 Tf 0.12 0.16 0.23 rg 304 568 Td (mg/dL) Tj ET
+BT /F1 9 Tf 0.12 0.16 0.23 rg 389 568 Td (2.4-6.0) Tj ET
+0.9 G 0.4 w 50 562 m 545 562 l S
+BT /F1 9.5 Tf 0.12 0.16 0.23 rg 54 548 Td (Urine Albumin/Creatinine Ratio) Tj ET
+BT /F1 9.5 Tf 0.12 0.16 0.23 rg 239 548 Td (24) Tj ET
+BT /F1 9 Tf 0.12 0.16 0.23 rg 304 548 Td (mg/g) Tj ET
+BT /F1 9 Tf 0.12 0.16 0.23 rg 389 548 Td (<30) Tj ET
+0.9 G 0.4 w 50 542 m 545 542 l S
+BT /F2 10 Tf 0.12 0.16 0.23 rg 50 514 Td (Interpretation) Tj ET
+BT /F1 9.5 Tf 0.12 0.16 0.23 rg 50 500 Td (Kidney function adequate for age \(eGFR stage G2\). No significant albumin in the urine.) Tj ET
+0.5 G 0.6 w 50 150 m 220 150 l S
+BT /F2 9.5 Tf 0.12 0.16 0.23 rg 50 136 Td (Dr. Anita Kapoor, MD \(Pathology\)) Tj ET
+BT /F1 9 Tf 0.4 0.45 0.52 rg 50 123 Td (Consultant Pathologist) Tj ET
+0.5 G 0.6 w 375 150 m 545 150 l S
+BT /F2 9.5 Tf 0.12 0.16 0.23 rg 375 136 Td (Rahul Mehta) Tj ET
+BT /F1 9 Tf 0.4 0.45 0.52 rg 375 123 Td (Laboratory Technologist) Tj ET
+BT /F1 9 Tf 0.4 0.45 0.52 rg 235 90 Td (*** End of Report ***) Tj ET
+0.8 G 0.6 w 50 60 m 545 60 l S
+BT /F1 7.5 Tf 0.4 0.45 0.52 rg 50 45 Td (Computer-generated sample report created for testing the MedScribe AI prototype. Not a real patient record.) Tj ET
+endstream
+endobj
+5 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>
+endobj
+6 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>
+endobj
+7 0 obj
+<< /Title (Kidney Function Test - Chrisjen Avasarala) /Producer (MedScribe AI sample report generator) >>
+endobj
+xref
+0 8
+0000000000 65535 f 
+0000000015 00000 n 
+0000000064 00000 n 
+0000000121 00000 n 
+0000000257 00000 n 
+0000004230 00000 n 
+0000004327 00000 n 
+0000004429 00000 n 
+trailer
+<< /Size 8 /Root 1 0 R /Info 7 0 R >>
+startxref
+4550
+%%EOF

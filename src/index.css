@@ -6,3 +6,139 @@
 @import 'tailwindcss/utilities';
 
 /* END TAILWIND IMPORTS — ALL OTHER CSS MUST GO BELOW THIS LINE */
+
+@layer base {
+  :root {
+    color-scheme: light;
+    --page: 243 246 251;
+    --surface: 255 255 255;
+    --slate-50: 248 250 252;
+    --slate-100: 241 245 249;
+    --slate-200: 226 232 240;
+    --slate-300: 203 213 225;
+    --slate-400: 148 163 184;
+    --slate-500: 89 104 124;
+    --slate-600: 71 85 105;
+    --slate-700: 51 65 85;
+    --slate-800: 30 41 59;
+    --slate-900: 15 23 42;
+    --blue-50: 239 246 255; --blue-100: 219 234 254; --blue-200: 191 219 254; --blue-600: 37 99 235; --blue-700: 29 78 216; --blue-800: 30 64 175;
+    --amber-50: 255 251 235; --amber-100: 254 243 199; --amber-200: 253 230 138; --amber-600: 180 83 9; --amber-700: 146 64 14; --amber-800: 120 53 15;
+    --emerald-50: 236 253 245; --emerald-100: 209 250 229; --emerald-200: 167 243 208; --emerald-600: 4 120 87; --emerald-700: 6 95 70; --emerald-800: 6 78 59;
+    --red-50: 254 242 242; --red-100: 254 226 226; --red-200: 254 202 202; --red-600: 220 38 38; --red-700: 185 28 28; --red-800: 153 27 27;
+    --purple-50: 250 245 255; --purple-100: 243 232 255; --purple-200: 233 213 255; --purple-600: 147 51 234; --purple-700: 126 34 206; --purple-800: 107 33 168;
+    --indigo-50: 238 242 255; --indigo-100: 224 231 255; --indigo-200: 199 210 254; --indigo-600: 79 70 229; --indigo-700: 67 56 202; --indigo-800: 55 48 163;
+  }
+
+  :root.dark {
+    color-scheme: dark;
+    --page: 10 18 32;
+    --surface: 19 30 49;
+    --slate-50: 24 37 58;
+    --slate-100: 32 48 74;
+    --slate-200: 41 58 84;
+    --slate-300: 70 86 111;
+    --slate-400: 120 137 163;
+    --slate-500: 147 163 185;
+    --slate-600: 180 193 210;
+    --slate-700: 208 217 229;
+    --slate-800: 226 232 240;
+    --slate-900: 241 245 249;
+    --blue-50: 20 40 71; --blue-100: 24 51 94; --blue-200: 35 69 121; --blue-600: 122 178 251; --blue-700: 147 197 253; --blue-800: 191 219 254;
+    --amber-50: 48 39 15; --amber-100: 67 51 15; --amber-200: 98 73 21; --amber-600: 251 191 36; --amber-700: 252 211 77; --amber-800: 253 230 138;
+    --emerald-50: 13 46 41; --emerald-100: 16 64 58; --emerald-200: 23 89 75; --emerald-600: 74 222 159; --emerald-700: 110 231 183; --emerald-800: 167 243 208;
+    --red-50: 53 27 35; --red-100: 74 32 41; --red-200: 107 41 50; --red-600: 248 124 124; --red-700: 252 165 165; --red-800: 254 202 202;
+    --purple-50: 38 29 66; --purple-100: 51 37 90; --purple-200: 73 51 124; --purple-600: 192 140 252; --purple-700: 216 180 254; --purple-800: 233 213 255;
+    --indigo-50: 28 36 72; --indigo-100: 38 48 97; --indigo-200: 53 66 138; --indigo-600: 146 156 248; --indigo-700: 165 180 252; --indigo-800: 199 210 254;
+  }
+
+  body {
+    @apply bg-[rgb(var(--page))] text-slate-900 antialiased;
+    font-family: 'Segoe UI Variable Text', 'Segoe UI', system-ui, -apple-system, Roboto, 'Nirmala UI', sans-serif;
+  }
+
+  input::placeholder,
+  textarea::placeholder {
+    @apply text-slate-400;
+  }
+
+  :focus-visible {
+    @apply outline-2 outline-offset-2 outline-blue-500;
+  }
+}
+
+@layer components {
+  .page-bg {
+    @apply bg-[rgb(var(--page))];
+  }
+  .card {
+    @apply rounded-2xl border border-slate-200 bg-white shadow-sm;
+  }
+  .input {
+    @apply w-full rounded-lg border border-slate-200 bg-slate-50 p-2.5 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-500;
+  }
+  .btn {
+    @apply inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-xl px-4 py-2 text-sm font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-50;
+  }
+  .btn-primary {
+    @apply bg-blue-600 text-white hover:bg-blue-700;
+  }
+  .btn-secondary {
+    @apply border border-slate-200 bg-white text-slate-700 hover:bg-slate-100;
+  }
+  .btn-danger {
+    @apply bg-red-500 text-white hover:opacity-90;
+  }
+  .icon-btn {
+    @apply inline-flex items-center justify-center rounded-lg p-2 text-slate-500 transition-colors hover:bg-slate-100 hover:text-slate-900;
+  }
+  .brand-panel {
+    background: linear-gradient(120deg, #0c1729 0%, #15356b 58%, #0f5e68 100%);
+  }
+}
+
+/* Printing a chart prints only the chart */
+@media print {
+  :root,
+  :root.dark {
+    color-scheme: light;
+    --surface: 255 255 255;
+    --slate-50: 248 250 252;
+    --slate-100: 241 245 249;
+    --slate-200: 226 232 240;
+    --slate-500: 71 85 105;
+    --slate-700: 51 65 85;
+    --slate-900: 15 23 42;
+  }
+  body:has(.print-sheet) > *:not(.print-root) {
+    display: none !important;
+  }
+  .print-root {
+    position: static !important;
+    display: block !important;
+    padding: 0 !important;
+    background: none !important;
+  }
+  .print-sheet {
+    max-width: none !important;
+    max-height: none !important;
+    overflow: visible !important;
+    box-shadow: none !important;
+    transform: none !important;
+  }
+  .print-body {
+    overflow: visible !important;
+  }
+  .no-print {
+    display: none !important;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}
