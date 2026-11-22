@@ -103,7 +103,8 @@ export function App() {
   return (
     <ErrorBoundary>
       <BrowserRouter>
-        <Toaster position="top-right" richColors closeButton theme={dark ? 'dark' : 'light'} />
+        {/* Below the top bar, so a message never covers the bell or profile menu */}
+        <Toaster position="top-right" offset={{ top: 76 }} mobileOffset={{ top: 72 }} richColors closeButton theme={dark ? 'dark' : 'light'} />
         <Suspense fallback={<Loading full />}>
           <AppRoutes />
         </Suspense>
