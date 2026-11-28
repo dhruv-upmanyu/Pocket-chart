@@ -92,6 +92,14 @@ const gap = (extra = '') =>
 const TARGET = /\b(?:target|goal|should (?:be|stay|remain)|keep (?:it|your|his|her|the|bp)|aim for|maintain)\b/i;
 const EARLIER = /\b(?:yesterday|last (?:night|week|month|visit|time)|previously|earlier|at home|kal)\b/i;
 
+/**
+ * A few words between a vital's name and a number that carries its own unit:
+ * "heights and weight are measured as 173 centimeter and 80 kg". The unit says which is which.
+ * Words about a change or a goal end it, so "lost 5 kg" and "reduced by 5 kg" are not readings.
+ */
+const NEAR = String.raw`(?:(?!\b(?:lost|lose|loss|gain|gained|reduc\w*|increas\w*|decreas\w*|by|kam|badh\w*|target|goal|aim|ideal|should)\b)[^.;\d]){0,60}?`;
+const NOT_A_CHANGE = String.raw`(?<!\b(?:lost|lose|gained|gain|reduced|by|of)\s+)`;
+
 interface Vital {
   key: TextFieldKey;
   label: string;
@@ -188,7 +196,9 @@ const VITALS: Vital[] = [
     key: 'weight',
     label: 'Weight',
     patterns: [
-      String.raw`\b(?:weight(?! (?:loss|gain))|weighs|weighing|weigh|wazan|vajan)\b${gap()}${N}${NOT_A_READING}\s*(kgs?\b|kilo\w*|lbs?\b|pounds?\b)?`
+      String.raw`\b(?:weight(?! (?:loss|gain))|weighs|weighing|weigh|wazan|vajan)\b${gap()}${N}${NOT_A_READING}\s*(kgs?\b|kilo\w*|lbs?\b|pounds?\b)?`,
+      String.raw`\b(?:weight(?! (?:loss|gain))|weighs|weighing|weigh|wazan|vajan)\b${NEAR}\b(\d{1,3}(?:\.\d)?)\s*(kgs?\b|kilo\w*|lbs?\b|pounds?\b)`,
+      String.raw`${NOT_A_CHANGE}\b(\d{1,3}(?:\.\d)?)\s*(kgs?\b|kilo\w*|lbs?\b|pounds?\b)(?=\s+(?:of\s+)?(?:body\s*)?(?:weight|wazan|vajan)\b)`
     ],
     read: (m) => {
       const pounds = /^(?:lb|pound)/i.test(m[2] ?? '');
@@ -202,7 +212,9 @@ const VITALS: Vital[] = [
     label: 'Height',
     patterns: [
       String.raw`\b(?:height|lambai|tall)?${gap()}\b(\d)\s*(?:feet|foot|ft)\b(?:\s*(?:and\s+)?(\d{1,2})\b(?:\s*(?:inch(?:es)?))?)?`,
-      String.raw`\b(?:height|lambai)\b${gap()}${N}(?!\s*(?:feet|foot|ft)\b)${NOT_A_READING}\s*(cm\b|centimet\w*|m\b|met(?:er|re)s?\b)?`
+      String.raw`\b(?:height|lambai)\b${gap()}${N}(?!\s*(?:feet|foot|ft)\b)${NOT_A_READING}\s*(cm\b|centimet\w*|m\b|met(?:er|re)s?\b)?`,
+      String.raw`\b(?:heights?|lambai|tall)\b${NEAR}\b(\d{2,3}(?:\.\d)?)\s*(cm\b|centimet\w*)`,
+      String.raw`\b(\d{2,3}(?:\.\d)?)\s*(cm\b|centimet\w*)(?=\s+(?:tall|height|lambai)\b)`
     ],
     read: (m) => {
       if (/\d\s*(?:feet|foot|ft)\b/i.test(m[0])) {

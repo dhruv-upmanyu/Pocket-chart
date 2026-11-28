@@ -42,6 +42,17 @@ const NEW_THOUGHT =
 /** What follows "No": words that only repeat the topic ("No fever", "No chest pain") are still denied. */
 const afterNo = (rest: string) => (!rest ? [] : NEW_THOUGHT.test(rest) ? [rest] : [`no ${rest}`]);
 
+// Where a question starts after a comma: "I have a mild fever, so what can I do?"
+const QUESTION_START =
+  /^(?:(?:so|and|but|then|toh|to)\s+)?(?:what|how|why|when|where|which|who|can|could|should|shall|will|would|is|are|am|do|does|did|kya|kaise|kab|kyun|kitn\w*)\b/i;
+
+/** The complaint a patient states before asking ("I have chest pain, is it serious?"), or ''. */
+function complaintBeforeQuestion(text: string): string {
+  const parts = text.split(/,\s*/);
+  const start = parts.findIndex((part) => QUESTION_START.test(part));
+  return start > 0 ? parts.slice(0, start).join(', ') : '';
+}
+
 const isQuestion = ({ text, speaker }: Sentence) =>
   /\?$/.test(text) ||
   (speaker === 'doctor' && DOCTOR_QUESTION.test(text)) ||
@@ -113,6 +124,10 @@ export function toStatements(normalised: string): Statement[] {
   let question: Sentence | null = null;
   for (const sentence of sentencesOf(normalised)) {
     if (isQuestion(sentence)) {
+      if (sentence.speaker === 'patient') {
+        const complaint = complaintBeforeQuestion(sentence.text);
+        if (complaint) out.push({ text: complaint, evidence: sentence.text, speaker: sentence.speaker });
+      }
       question = sentence;
       continue;
     }
