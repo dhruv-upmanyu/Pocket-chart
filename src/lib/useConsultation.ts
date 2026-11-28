@@ -5,6 +5,7 @@
  * can never collide. A data channel next to the media carries captions, chat and mic/camera state.
  */
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { toast } from 'sonner';
 import type { LocalMedia } from './useLocalMedia';
 
 export type CallStatus =
@@ -19,7 +20,13 @@ export type CallStatus =
   | 'busy'
   | 'denied'
   | 'ended'
+  | 'elsewhere' // this visit was opened in another tab
   | 'error';
+
+interface SendResult {
+  status: number; // 0 when the server could not be reached
+  reason: string;
+}
 
 export interface PeerState {
   mic: boolean;
@@ -52,7 +59,7 @@ type Signal =
   | { kind: 'ice'; session: string; candidate: RTCIceCandidateInit };
 
 type ServerEvent =
-  | { type: 'open' | 'waiting' | 'admitted' | 'no-room' | 'busy' | 'denied' | 'ended' | 'guest-left' }
+  | { type: 'open' | 'waiting' | 'admitted' | 'no-room' | 'busy' | 'denied' | 'ended' | 'guest-left' | 'elsewhere' }
   | { type: 'doctor'; present: boolean }
   | { type: 'guest'; name: string; admitted: boolean; tab: string }
   | { type: 'guest-away'; admitted: boolean }
@@ -89,7 +96,8 @@ export function useConsultation({ role, room, secret, name, active, media, notes
   local.current = { audio: media.audio, video: media.video };
   const senders = useRef<{ audio?: RTCRtpSender; video?: RTCRtpSender }>({});
   const channel = useRef<RTCDataChannel | null>(null);
-  const post = useRef<(type: string, data?: unknown) => Promise<void>>(async () => undefined);
+  const post = useRef<(type: string, data?: unknown) => Promise<SendResult>>(async () => ({ status: 0, reason: '' }));
+  const reconnect = useRef<() => void>(() => undefined);
   const shutdown = useRef<() => void>(() => undefined);
   const caption = useRef(onCaption);
   caption.current = onCaption;
@@ -130,8 +138,8 @@ export function useConsultation({ role, room, secret, name, active, media, notes
       iceServers = await ice;
     }
 
-    const send = (type: string, data?: unknown) => {
-      outgoing = outgoing
+    const send = (type: string, data?: unknown): Promise<SendResult> => {
+      const result = outgoing
         .then(() =>
           fetch('/api/consult/send', {
             method: 'POST',
@@ -140,9 +148,10 @@ export function useConsultation({ role, room, secret, name, active, media, notes
             keepalive: true
           })
         )
-        .then(() => undefined)
-        .catch(() => undefined);
-      return outgoing;
+        .then(async (res) => ({ status: res.status, reason: String((await res.json().catch(() => ({}))).reason ?? '') }))
+        .catch(() => ({ status: 0, reason: '' }));
+      outgoing = result.then(() => undefined);
+      return result;
     };
     post.current = send;
 
@@ -336,6 +345,7 @@ export function useConsultation({ role, room, secret, name, active, media, notes
         case 'busy':
         case 'denied':
         case 'ended':
+        case 'elsewhere':
           finish(e.type);
           break;
         case 'signal':
@@ -369,6 +379,15 @@ export function useConsultation({ role, room, secret, name, active, media, notes
     }
 
     shutdown.current = () => finish('ended');
+    // Opens the event stream again, so the screen shows what the server knows now
+    reconnect.current = () => {
+      if (closed || pc) return;
+      clearTimeout(retry);
+      source?.close();
+      refusals = 0;
+      setStatus('connecting');
+      listen();
+    };
     const onPageHide = () => source?.close();
     window.addEventListener('pagehide', onPageHide);
     setStatus('connecting');
@@ -401,7 +420,22 @@ export function useConsultation({ role, room, secret, name, active, media, notes
     peer,
     messages,
     connectedAt,
-    admit: () => post.current('admit'),
+    admit: async () => {
+      const { status, reason } = await post.current('admit');
+      if (status === 200) return true;
+      if (reason === 'guest-away')
+        toast.error('The patient is no longer connected', {
+          id: 'admit',
+          description: 'Ask them to open the invite link again. They appear here when they knock.'
+        });
+      else
+        toast.error('Lost touch with the call server', {
+          id: 'admit',
+          description: 'Reconnecting now. If the patient does not appear again, ask them to reopen the invite link.'
+        });
+      reconnect.current();
+      return false;
+    },
     deny: () => post.current('deny'),
     leave: () => {
       const sent = post.current(role === 'doctor' ? 'end' : 'leave');

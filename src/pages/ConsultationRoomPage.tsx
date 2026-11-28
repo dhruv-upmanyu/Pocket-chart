@@ -32,6 +32,7 @@ const MESSAGES: Partial<Record<CallStatus, string>> = {
     'Starting video... If this takes over 20 seconds, the two networks may be blocking a direct call. Try the same Wi-Fi, or use Meet / Zoom mode.',
   reconnecting: 'Connection lost. Trying to reconnect...',
   ended: 'Consultation ended.',
+  elsewhere: 'This visit is now open in another tab or window. Continue there, or refresh this page to use it here.',
   error: 'Could not reach the call server, or this room was ended. Refresh to open it again.'
 };
 

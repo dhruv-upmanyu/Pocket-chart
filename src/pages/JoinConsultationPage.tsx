@@ -17,6 +17,7 @@ const MESSAGES: Partial<Record<CallStatus, string>> = {
 const FINISHED: Partial<Record<CallStatus, [string, string]>> = {
   ended: ['Consultation ended', 'Thank you. You can close this tab now.'],
   denied: ['Not admitted', 'The doctor could not admit you. Ask the clinic for a new link.'],
+  elsewhere: ['Open in another tab', 'This consultation is open in another tab or window. Continue there.'],
   busy: ['Room is occupied', 'Someone else is already in this consultation. Ask the clinic for a new link.'],
   error: ['Could not connect', 'Check your connection, then refresh this page.']
 };

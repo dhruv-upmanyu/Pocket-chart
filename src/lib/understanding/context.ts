@@ -35,6 +35,12 @@ const OBVIOUS_QUESTION = /^(?:(?:do|did|are|have) you\b|kya aap)/i;
 const YES = /^(?:yes|yeah|yep|yup|haan|han|ha|ji haan|haan ji|ji|right|correct)\b/i;
 const NO = /^(?:no|nope|nah|nahi|nahin|ji nahi|nahi ji|not really|never|none|bilkul nahi)\b/i;
 const POLITE = /^[\s,.!-]*(?:(?:ji|doctor|doc|sir|madam|ma'am|sahab|saab)\b[\s,.!-]*)*/i;
+// After "No", a new thought ("No, but I have a cough", "No, I have a headache") stands on its own
+const NEW_THOUGHT =
+  /^(?:i|i'm|im|i've|ive|my|me|we|he|she|they|it|there|this|that|but|though|however|only|just|except|also|mujhe|mujhko|mera|meri|lekin|magar|par|bas|sirf)\b/i;
+
+/** What follows "No": words that only repeat the topic ("No fever", "No chest pain") are still denied. */
+const afterNo = (rest: string) => (!rest ? [] : NEW_THOUGHT.test(rest) ? [rest] : [`no ${rest}`]);
 
 const isQuestion = ({ text, speaker }: Sentence) =>
   /\?$/.test(text) ||
@@ -58,7 +64,7 @@ function resolveAnswer(question: string, answer: string): string[] {
   const lead = (yes ?? no)?.[0] ?? '';
   const rest = answer.slice(lead.length).replace(POLITE, '').replace(/^[.,!\s]+|[.!\s]+$/g, '').trim();
   const short = rest.split(/\s+/).length <= 5;
-  const extra = rest ? [rest] : [];
+  const extra = no ? afterNo(rest) : rest ? [rest] : [];
 
   if (/allerg/i.test(question)) {
     if (no) {

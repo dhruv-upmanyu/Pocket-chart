@@ -563,6 +563,38 @@ describe('video rooms', () => {
     assert.equal((await alice.get('/api/ice')).status, 200);
   });
 
+  test('admitting a patient who has left says so and updates the doctor', async () => {
+    const doctor = await alice.stream(doctorPath());
+    const visitor = srv.client();
+    const guest = await visitor.stream(`/api/consult/events?room=${room}&key=${hex32()}&role=guest&tab=${hex32()}&name=Ravi`);
+    await sleep(300);
+    assert.ok(doctor.events.some((e) => e.type === 'guest' && e.name === 'Ravi'));
+    guest.close();
+    await sleep(300);
+    const admit = await alice.post('/api/consult/send', { room, key: secret, type: 'admit' });
+    assert.equal(admit.status, 409);
+    assert.equal(admit.body.reason, 'guest-away');
+    assert.ok(doctor.events.some((e) => e.type === 'guest-away' && e.admitted === false));
+    doctor.close();
+  });
+
+  test('a second tab takes over the visit and the first one stops', async () => {
+    const tab = hex32();
+    const first = await alice.stream(`/api/consult/events?room=${room}&key=${secret}&role=doctor&tab=${tab}`);
+    const second = await alice.stream(doctorPath());
+    await sleep(300);
+    assert.ok(first.events.some((e) => e.type === 'elsewhere'));
+    assert.ok(first.ended());
+    assert.ok(!second.events.some((e) => e.type === 'elsewhere'));
+    // The same tab reconnecting is not "another tab"
+    const again = await alice.stream(`/api/consult/events?room=${room}&key=${secret}&role=doctor&tab=${tab}`);
+    const back = await alice.stream(`/api/consult/events?room=${room}&key=${secret}&role=doctor&tab=${tab}`);
+    await sleep(300);
+    assert.ok(second.events.some((e) => e.type === 'elsewhere'));
+    assert.ok(!again.events.some((e) => e.type === 'elsewhere'));
+    [first, second, again, back].forEach((s) => s.close());
+  });
+
   test('the owner opens, a guest waits, ending closes both', async () => {
     const doctor = await alice.stream(doctorPath());
     assert.equal(doctor.status, 200);

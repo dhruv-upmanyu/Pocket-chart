@@ -30,6 +30,8 @@ interface Guest {
 interface Room {
   doctorKey: string;
   doctor?: ServerResponse;
+  /** The browser tab holding the doctor's stream */
+  doctorTab?: string;
   seen: number;
   guest?: Guest;
   turnedAway: Set<string>;
@@ -56,7 +58,7 @@ const push = (res: ServerResponse | undefined, message: object) => {
   if (res && !res.writableEnded) res.write(`data: ${JSON.stringify(message)}\n\n`);
 };
 
-const json = (res: ServerResponse, status: number) => sendJson(res, status, {});
+const json = (res: ServerResponse, status: number, body: object = {}) => sendJson(res, status, body);
 
 export function createSignalling({ ipHeader, authorizeDoctor }: SignallingOptions): Signalling {
   const rooms = new Map<string, Room>();
@@ -137,8 +139,11 @@ export function createSignalling({ ipHeader, authorizeDoctor }: SignallingOption
       const current = room;
       openStream(req, res);
       watch(res);
+      // Another tab took over: tell the old one, or the two would keep cutting each other off
+      if (current.doctor && current.doctorTab !== tab) push(current.doctor, { type: 'elsewhere' });
       current.doctor?.end();
       current.doctor = res;
+      current.doctorTab = tab;
       push(res, { type: 'open' });
       const g = current.guest;
       if (g?.stream) {
@@ -169,6 +174,7 @@ export function createSignalling({ ipHeader, authorizeDoctor }: SignallingOption
     const current = room;
     const name = (query.get('name') ?? '').replace(/\s+/g, ' ').trim().slice(0, 60) || 'Patient';
     const previous = current.guest?.key === key ? current.guest : undefined;
+    if (previous && previous.tab !== tab) push(previous.stream, { type: 'elsewhere' });
     previous?.stream?.end();
     const guest: Guest = { key, tab, name, admitted: previous?.admitted ?? false, stream: res };
     current.guest = guest;
@@ -208,11 +214,15 @@ export function createSignalling({ ipHeader, authorizeDoctor }: SignallingOption
 
       if (key === room.doctorKey) {
         // The secret acts only while its owner's signed-in stream is open
-        if (!room.doctor) return json(res, 409);
+        if (!room.doctor) return json(res, 409, { reason: 'doctor-away' });
         if (type === 'admit' && guest?.stream) {
           guest.admitted = true;
           push(guest.stream, { type: 'admitted' });
           push(room.doctor, { type: 'guest', name: guest.name, admitted: true, tab: guest.tab });
+        } else if (type === 'admit') {
+          // The patient left while the doctor was deciding: bring the doctor's screen up to date
+          push(room.doctor, guest ? { type: 'guest-away', admitted: guest.admitted } : { type: 'guest-left' });
+          return json(res, 409, { reason: 'guest-away' });
         } else if (type === 'deny' && guest) {
           room.turnedAway.add(guest.key);
           push(guest.stream, { type: 'denied' });
