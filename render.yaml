@@ -3,8 +3,10 @@
 #
 # The free database stops 30 days after creation, is deleted 14 days later and has no backups.
 # Download backups from System Admin > System, and see "Move to another database" in README.md.
+# A free database can be replaced once it has expired: give it a new name here and push.
+# pocket-chart-db (created 2026-11-22) expired on 2026-12-22.
 databases:
-  - name: pocket-chart-db
+  - name: pocket-chart-db-2
     plan: free # must be stated: Render's default plan is paid
     region: oregon # same as the web service, so the private URL works
     postgresMajorVersion: "17"
@@ -29,7 +31,7 @@ services:
         value: cf-connecting-ip
       - key: DATABASE_URL
         fromDatabase:
-          name: pocket-chart-db
+          name: pocket-chart-db-2
           property: connectionString
       - key: DATABASE_LIFETIME_DAYS
         value: "30"
